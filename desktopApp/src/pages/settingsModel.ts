@@ -59,6 +59,7 @@ export interface SettingRow {
   to?: string;
   action?: () => void;
   show?: boolean;
+  searchOnly?: boolean;
   subrow?: boolean;
 }
 export interface SettingSection {
@@ -82,6 +83,7 @@ export interface SettingsContext {
   change: (value: Partial<DesktopPreferences>) => void;
   run: (work: () => Promise<unknown>, success?: string) => void;
   osSettings: (page: string) => void;
+  openAudioOutput?: () => void;
   setLyrics: (value: boolean) => void;
   setConfirm: (value: ConfirmAction) => void;
   setMessage: (value: string) => void;
@@ -109,6 +111,7 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
     change,
     run,
     osSettings,
+    openAudioOutput,
     setLyrics,
     setConfirm,
     setMessage,
@@ -182,6 +185,37 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
     { value: 'MEDIUM', label: 'Medium · 128 kbps' },
     { value: 'LOW', label: 'Low · 64 kbps' },
   ] as const;
+  const liquidActive = p.liquidGlass && !p.reduceDynamicBlur && !p.glassPerformance;
+  const glassStyle = p.reduceDynamicBlur
+    ? 'solid'
+    : p.liquidGlass && !p.glassPerformance
+      ? 'liquid'
+      : p.glassPerformance
+        ? 'light'
+        : 'frosted';
+  const glassDetails = {
+    liquid: 'Refractive glass with translucent tint and light-catching edges.',
+    frosted: 'Standard frosted blur in navigation, players, menus and dialogs.',
+    light: 'Lighter frosted blur without refraction for lower GPU usage.',
+    solid: 'Solid opaque surfaces with no dynamic blur or refraction.',
+  } as const;
+  const spotifyCanvasMode = !p.spotifyCanvasBackground
+    ? 'off'
+    : p.canvasWithAnimatedCover
+      ? 'both'
+      : p.prioritizeSpotifyCanvas
+        ? 'prefer'
+        : 'fallback';
+  const spotifyCanvasDetails = {
+    off: 'Keep the blurred artwork background behind the expanded player.',
+    fallback: 'Show Spotify Canvas when no animated album cover is available.',
+    prefer: 'Prefer Spotify Canvas in the full-screen background over animated album covers.',
+    both: 'Show Spotify Canvas in the full-screen background and animated album art together.',
+  } as const;
+  const activeOutputName =
+    p.outputDeviceId !== 'default' && p.outputDeviceName
+      ? p.outputDeviceName
+      : platform.outputName;
   // Keep desktop behavior while following the v1.9 category and choice-page hierarchy.
   const sections: SettingSection[] = [
     {
@@ -192,10 +226,48 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
           id: 'account_integrations',
           title: t('account_integrations'),
           detail: 'YouTube Music, Spotify, Discord, Last.fm, ListenBrainz',
-          keywords: 'scrobbling timing primary artist',
+          keywords: 'scrobbling timing primary artist youtube premium audio 256kbps opus',
           to: '/settings/accounts',
         },
-        { id: 'listen_together', title: t('listen_together'), to: '/settings/listen-together' },
+        {
+          id: 'discord_presence',
+          title: 'Discord Rich Presence',
+          detail: 'Profile, activity type, audio quality, animated artwork, buttons and preview',
+          keywords: 'discord rpc rich presence status avatar username preview animated gif button',
+          to: '/settings/discord',
+          searchOnly: true,
+        },
+        {
+          id: 'youtube_premium_audio',
+          title: 'YouTube Premium audio',
+          detail: 'Stream ~256 kbps Opus when signed in with YouTube Music',
+          keywords: 'youtube music account premium 256kbps opus high quality channel switch',
+          to: '/settings/accounts',
+          searchOnly: true,
+        },
+        {
+          id: 'scrobbling_settings',
+          title: 'Scrobbling (Last.fm & ListenBrainz)',
+          detail: 'Scrobble tracks, primary artist, now playing, sync likes and timing',
+          keywords:
+            'last.fm lastfm listenbrainz scrobble timing delay duration threshold love likes primary artist now playing',
+          to: '/settings/accounts',
+          searchOnly: true,
+        },
+        {
+          id: 'spotify_account',
+          title: 'Spotify',
+          detail: 'Connect Spotify to load playlists and Spotify Canvas',
+          keywords: 'spotify account playlists canvas sign in connect',
+          to: '/settings/accounts',
+          searchOnly: true,
+        },
+        {
+          id: 'listen_together',
+          title: t('listen_together'),
+          keywords: 'jam party sync friends room',
+          to: '/settings/listen-together',
+        },
       ],
     },
     {
@@ -206,6 +278,7 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
           id: 'source',
           title: t('source'),
           detail: t('sources_subtitle'),
+          keywords: 'addons modules plugins providers jiosaavn lossless hifi',
           to: '/settings/sources',
         },
         {
@@ -249,6 +322,7 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
           id: 'download_quality',
           title: t('download_quality'),
           detail: 'Quality for files you keep, independent of streaming quality.',
+          keywords: 'offline lossless',
           control: choice(
             t('download_quality'),
             p.downloadQuality,
@@ -285,12 +359,12 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
       id: 'playback',
       title: t('playback'),
       rows: [
-        toggle('prefer_music_only', 'preferMusicOnly', t('prefer_music_only_subtitle')),
         {
           id: 'output_device',
           title: u('Output Device'),
-          detail: platform.outputName,
-          action: () => osSettings('sound'),
+          detail: activeOutputName,
+          keywords: 'audio speaker headphones dac device sound',
+          action: () => (openAudioOutput ? openAudioOutput() : osSettings('sound')),
         },
         toggle(
           'loudness_normalization',
@@ -298,12 +372,10 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
           t('loudness_normalization_subtitle'),
         ),
         {
-          ...toggle(
-            'loudness_off_on_speaker',
-            'loudnessOffOnSpeaker',
-            'Keep the original level on the system speakers.',
-          ),
+          id: 'loudness_off_on_speaker',
           title: 'Disable normalization on speakers',
+          detail: 'Keep the original level on the system speakers.',
+          show: p.loudnessNormalization,
           control: bool(
             'loudnessOffOnSpeaker',
             'Disable normalization on speakers',
@@ -338,38 +410,17 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
         {
           id: 'automix_art_transition',
           title: t('automix_art_transition', 'Art transition'),
-          detail: t(
-            'automix_art_transition_subtitle',
-            'Smoothly blends cover art between tracks during AutoMix.',
-          ),
-          keywords: 'automix cover art dissolve transition',
+          detail: 'Smoothly blends cover art in the player and mini-player during AutoMix.',
+          keywords: 'automix cover art mini player pill dissolve transition',
           show: player.automix,
-          control: bool(
-            'automixArtTransition',
-            t('automix_art_transition', 'Art transition'),
-            t(
-              'automix_art_transition_subtitle',
-              'Smoothly blends cover art between tracks during AutoMix.',
-            ),
-          ),
-        },
-        {
-          id: 'automix_mini_art_transition',
-          title: t('automix_mini_art_transition', 'Mini-player art transition'),
-          detail: t(
-            'automix_mini_art_transition_subtitle',
-            'Shows artwork transitions in the mini-player during AutoMix.',
-          ),
-          keywords: 'automix mini player pill artwork cover dissolve transition',
-          show: player.automix,
-          control: bool(
-            'automixMiniArtTransition',
-            t('automix_mini_art_transition', 'Mini-player art transition'),
-            t(
-              'automix_mini_art_transition_subtitle',
-              'Shows artwork transitions in the mini-player during AutoMix.',
-            ),
-          ),
+          control: {
+            kind: 'toggle',
+            label: t('automix_art_transition', 'Art transition'),
+            detail: 'Smoothly blends cover art in the player and mini-player during AutoMix.',
+            checked: p.automixArtTransition || p.automixMiniArtTransition,
+            onChange: (value) =>
+              change({ automixArtTransition: value, automixMiniArtTransition: value }),
+          },
         },
         {
           id: 'automix-style',
@@ -390,7 +441,7 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
           keywords: 'automix beat detection artificial intelligence',
           detail:
             'Runs on your device. Changing the model reanalyses songs as they play; the current transition finishes first. Vocal detection uses open-unmix with either model.',
-          show: player.automix,
+          show: player.automix && BEAT_MODELS.length > 1,
           control: choice(
             'AI beat model',
             automix.beatModel,
@@ -401,6 +452,7 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
         {
           id: 'automix_performance',
           title: t('automix_performance'),
+          show: player.automix,
           control: choice(
             t('automix_performance'),
             analysis.performanceMode,
@@ -440,7 +492,85 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
           id: 'equalizer',
           title: t('equalizer'),
           detail: 'Dynamic tone controls, seven bands and presets.',
+          keywords: 'eq bands presets bass treble tilt contour balance dynamic manual',
           to: '/settings/equalizer',
+        },
+      ],
+    },
+    {
+      id: 'content_preferences',
+      title: t('content_preferences', 'Content Preferences'),
+      rows: [
+        {
+          ...toggle('prefer_music_only', 'preferMusicOnly', t('prefer_music_only_subtitle')),
+          keywords: 'content preferences video audio music video convert song',
+        },
+        {
+          id: 'hide_recents',
+          title: t('hide_recents', 'Hide Recents'),
+          detail: 'Hide the Recents shelf on Home.',
+          keywords: 'content preferences recents recent history feed home',
+          control: bool(
+            'hideRecents',
+            t('hide_recents', 'Hide Recents'),
+            'Hide the Recents shelf on Home.',
+          ),
+        },
+        {
+          id: 'hide_home_videos',
+          title: t('hide_home_videos', 'Hide videos from Home'),
+          detail: t(
+            'hide_home_videos_subtitle',
+            'Shelves of only videos go too. Search, artists and playlists still show them.',
+          ),
+          keywords: 'content preferences video music video feed home',
+          control: bool(
+            'hideHomeVideos',
+            t('hide_home_videos', 'Hide videos from Home'),
+            t(
+              'hide_home_videos_subtitle',
+              'Shelves of only videos go too. Search, artists and playlists still show them.',
+            ),
+          ),
+        },
+        {
+          id: 'hide_top_picks',
+          title: t('hide_top_picks', 'Hide Top Picks for You'),
+          detail: 'Hide the Top Picks for You shelf on Home.',
+          keywords: 'content preferences top picks recommendations feed home',
+          control: bool(
+            'hideTopPicks',
+            t('hide_top_picks', 'Hide Top Picks for You'),
+            'Hide the Top Picks for You shelf on Home.',
+          ),
+        },
+        {
+          id: 'hide_home_moods',
+          title: t('hide_home_moods', 'Hide Find Your Mood'),
+          detail: 'Hide the Find Your Mood shelf on Home.',
+          keywords: 'content preferences mood moods find your mood feed home',
+          control: bool(
+            'hideHomeMoods',
+            t('hide_home_moods', 'Hide Find Your Mood'),
+            'Hide the Find Your Mood shelf on Home.',
+          ),
+        },
+        {
+          id: 'square_video_thumbnails',
+          title: t('square_video_thumbnails', 'Square video thumbnails'),
+          detail: t(
+            'square_video_thumbnails_subtitle',
+            'Show music videos as squares everywhere, including the player.',
+          ),
+          keywords: 'content preferences video thumbnail cover artwork player',
+          control: bool(
+            'squareVideoThumbnails',
+            t('square_video_thumbnails', 'Square video thumbnails'),
+            t(
+              'square_video_thumbnails_subtitle',
+              'Show music videos as squares everywhere, including the player.',
+            ),
+          ),
         },
       ],
     },
@@ -465,7 +595,9 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
         {
           id: 'window_backdrop',
           title: 'Window material',
-          detail: 'Native desktop backdrop material behind the window chrome (Mica or Acrylic).',
+          detail: liquidActive
+            ? 'Paused while Liquid Glass is active.'
+            : 'Native desktop backdrop material behind the window chrome (Mica or Acrylic).',
           keywords: 'backdrop mica acrylic transparency',
           control: choice(
             'Window material',
@@ -499,7 +631,7 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
           detail:
             'Let the window material show through the main page content as well as the sidebar.',
           keywords: 'backdrop mica acrylic page background',
-          show: p.windowBackdrop !== 'OFF',
+          show: p.windowBackdrop !== 'OFF' && !liquidActive,
           control: bool(
             'windowBackdropAppBackground',
             'App background material',
@@ -511,23 +643,33 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
           'reduceAnimation',
           'Keep artwork backgrounds and glass highlights still, and simplify transitions.',
         ),
-        toggle(
-          'reduce_dynamic_blur',
-          'reduceDynamicBlur',
-          'Use solid surfaces instead of blur and refraction in navigation, players, menus and dialogs.',
-        ),
-        toggle(
-          'liquid_glass',
-          'liquidGlass',
-          p.reduceDynamicBlur
-            ? 'Saved preference. Turn off Reduce dynamic blur to show glass effects.'
-            : 'Refractive glass with translucent tint and light-catching edges in navigation, players, menus and dialogs.',
-        ),
-        toggle(
-          'full_screen_cover_art',
-          'fullBleedArtwork',
-          'Extend artwork behind the expanded player.',
-        ),
+        {
+          id: 'glass_style',
+          title: 'Glass & blur',
+          detail: glassDetails[glassStyle],
+          keywords:
+            'glass blur liquid frosted solid performance reduce dynamic blur refraction',
+          control: choice(
+            'Glass & blur',
+            glassStyle,
+            [
+              { value: 'liquid', label: 'Liquid Glass' },
+              { value: 'frosted', label: 'Frosted' },
+              { value: 'light', label: 'Light frosted (performance)' },
+              { value: 'solid', label: 'Solid (no blur)' },
+            ],
+            (value) => {
+              if (value === 'liquid')
+                change({ reduceDynamicBlur: false, liquidGlass: true, glassPerformance: false });
+              else if (value === 'frosted')
+                change({ reduceDynamicBlur: false, liquidGlass: false, glassPerformance: false });
+              else if (value === 'light')
+                change({ reduceDynamicBlur: false, liquidGlass: false, glassPerformance: true });
+              else
+                change({ reduceDynamicBlur: true, liquidGlass: false, glassPerformance: false });
+            },
+          ),
+        },
         {
           id: 'player_theme',
           title: 'Player theme',
@@ -548,82 +690,75 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
           detail: 'Show player text, icons and menus in plain white.',
           control: bool('disableBlendEffects', 'Disable blend effects'),
         },
-        {
-          id: 'glass_performance',
-          title: 'Better performance for glass',
-          detail: 'Use a lighter frost without refraction.',
-          control: bool('glassPerformance', 'Better performance for glass'),
-        },
+        toggle(
+          'full_screen_cover_art',
+          'fullBleedArtwork',
+          'Extend artwork behind the expanded player.',
+        ),
         {
           id: 'full_bleed_detail_artwork',
           title: 'Full-screen album and playlist covers',
           detail: 'Extend the cover to the edges of album and playlist pages.',
           control: bool('fullBleedDetailArtwork', 'Full-screen album and playlist covers'),
         },
-        toggle('animated_cover_art', 'animatedCoverArt', t('animated_cover_art_subtitle')),
-        toggle(
-          'animated_cover_cellular',
-          'canvasOverCellular',
-          'Allow animated artwork on metered connections.',
-          p.animatedCoverArt,
-        ),
         {
-          id: 'spotify_canvas_background',
-          title: t('spotify_canvas_background', 'Spotify Canvas background'),
-          detail: t(
-            'spotify_canvas_background_subtitle',
-            'Play the Spotify Canvas video behind the expanded player. Turn off to keep the blurred artwork background.',
-          ),
-          keywords: 'spotify canvas video background blur animated motion',
+          ...toggle('animated_cover_art', 'animatedCoverArt', t('animated_cover_art_subtitle')),
+          keywords: 'motion apple music spotify canvas animated',
+        },
+        {
+          id: 'animated_cover_cellular',
+          title: 'Animated cover art on metered connections',
+          detail: 'Allow animated artwork on metered connections.',
+          keywords: 'animated cover art cellular metered',
           show: p.animatedCoverArt,
           control: bool(
-            'spotifyCanvasBackground',
-            t('spotify_canvas_background', 'Spotify Canvas background'),
-            t(
-              'spotify_canvas_background_subtitle',
-              'Play the Spotify Canvas video behind the expanded player. Turn off to keep the blurred artwork background.',
-            ),
+            'canvasOverCellular',
+            'Animated cover art on metered connections',
+            'Allow animated artwork on metered connections.',
           ),
         },
         {
-          id: 'canvas_with_animated_cover',
-          title: t('canvas_with_animated_cover', 'Use Canvas and animated cover together'),
-          detail: t(
-            'canvas_with_animated_cover_subtitle',
-            'Show Spotify Canvas in the full-screen background and Apple animated album art at the same time.',
-          ),
-          keywords: 'spotify canvas apple animated album art background cover both simultaneously',
-          show: p.animatedCoverArt && p.spotifyCanvasBackground,
-          control: bool(
-            'canvasWithAnimatedCover',
-            t('canvas_with_animated_cover', 'Use Canvas and animated cover together'),
-            t(
-              'canvas_with_animated_cover_subtitle',
-              'Show Spotify Canvas in the full-screen background and Apple animated album art at the same time.',
-            ),
-          ),
-        },
-        {
-          id: 'prioritize_spotify_canvas',
-          title: t('prioritize_spotify_canvas'),
-          detail: p.canvasWithAnimatedCover
-            ? 'Saved preference. Spotify Canvas and animated cover art are both shown together.'
-            : t(
-                'prioritize_spotify_canvas_subtitle',
-                'Prefer Spotify Canvas in the full-screen background over animated album covers.',
-              ),
-          keywords: 'spotify canvas apple animated album art background priority',
-          show: p.animatedCoverArt && p.spotifyCanvasBackground,
-          control: bool(
-            'prioritizeSpotifyCanvas',
-            t('prioritize_spotify_canvas'),
-            p.canvasWithAnimatedCover
-              ? 'Saved preference. Spotify Canvas and animated cover art are both shown together.'
-              : t(
-                  'prioritize_spotify_canvas_subtitle',
-                  'Prefer Spotify Canvas in the full-screen background over animated album covers.',
-                ),
-            p.canvasWithAnimatedCover,
+          id: 'spotify_canvas_mode',
+          title: 'Spotify Canvas',
+          detail: spotifyCanvasDetails[spotifyCanvasMode],
+          keywords:
+            'spotify canvas apple animated album art background cover priority both simultaneously video',
+          show: p.animatedCoverArt,
+          control: choice(
+            'Spotify Canvas',
+            spotifyCanvasMode,
+            [
+              { value: 'off', label: 'Off' },
+              { value: 'fallback', label: 'When no animated cover' },
+              { value: 'prefer', label: 'Prefer Spotify Canvas' },
+              { value: 'both', label: 'Together with animated cover' },
+            ],
+            (value) => {
+              if (value === 'off')
+                change({
+                  spotifyCanvasBackground: false,
+                  canvasWithAnimatedCover: false,
+                  prioritizeSpotifyCanvas: false,
+                });
+              else if (value === 'fallback')
+                change({
+                  spotifyCanvasBackground: true,
+                  canvasWithAnimatedCover: false,
+                  prioritizeSpotifyCanvas: false,
+                });
+              else if (value === 'prefer')
+                change({
+                  spotifyCanvasBackground: true,
+                  canvasWithAnimatedCover: false,
+                  prioritizeSpotifyCanvas: true,
+                });
+              else
+                change({
+                  spotifyCanvasBackground: true,
+                  canvasWithAnimatedCover: true,
+                  prioritizeSpotifyCanvas: false,
+                });
+            },
           ),
         },
         {
@@ -654,6 +789,7 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
         {
           id: 'lyrics_sources',
           title: t('lyrics_sources'),
+          keywords: 'providers timing offset syllable delay paxsenix',
           show: p.syncedLyrics,
           action: () => setLyrics(true),
         },
@@ -739,12 +875,13 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
       id: 'your_data',
       title: t('your_data'),
       rows: [
-        { id: 'replay', title: t('replay'), detail: t('replay_subtitle'), to: '/replay' },
-        toggle(
-          'work_out_genres',
-          'replayGenres',
-          'Look up artist tags for Replay using MusicBrainz.',
-        ),
+        {
+          id: 'replay',
+          title: t('replay'),
+          detail: t('replay_subtitle'),
+          keywords: 'stats history wrapped top songs artists',
+          to: '/replay',
+        },
         {
           id: 'export_data',
           title: t('export_data'),
@@ -815,73 +952,6 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
             },
           },
         },
-        {
-          id: 'hide_top_picks',
-          title: t('hide_top_picks', 'Hide Top Picks for You'),
-          detail: 'Hide the Top Picks for You shelf on Home.',
-          keywords: 'content preferences top picks recommendations feed home',
-          control: bool(
-            'hideTopPicks',
-            t('hide_top_picks', 'Hide Top Picks for You'),
-            'Hide the Top Picks for You shelf on Home.',
-          ),
-        },
-        {
-          id: 'hide_recents',
-          title: t('hide_recents', 'Hide Recents'),
-          detail: 'Hide the Recents shelf on Home.',
-          keywords: 'content preferences recents recent history feed home',
-          control: bool(
-            'hideRecents',
-            t('hide_recents', 'Hide Recents'),
-            'Hide the Recents shelf on Home.',
-          ),
-        },
-        {
-          id: 'hide_home_moods',
-          title: t('hide_home_moods', 'Hide Find Your Mood'),
-          detail: 'Hide the Find Your Mood shelf on Home.',
-          keywords: 'content preferences mood moods find your mood feed home',
-          control: bool(
-            'hideHomeMoods',
-            t('hide_home_moods', 'Hide Find Your Mood'),
-            'Hide the Find Your Mood shelf on Home.',
-          ),
-        },
-        {
-          id: 'hide_home_videos',
-          title: t('hide_home_videos', 'Hide videos from Home'),
-          detail: t(
-            'hide_home_videos_subtitle',
-            'Shelves of only videos go too. Search, artists and playlists still show them.',
-          ),
-          keywords: 'content preferences video music video feed home',
-          control: bool(
-            'hideHomeVideos',
-            t('hide_home_videos', 'Hide videos from Home'),
-            t(
-              'hide_home_videos_subtitle',
-              'Shelves of only videos go too. Search, artists and playlists still show them.',
-            ),
-          ),
-        },
-        {
-          id: 'square_video_thumbnails',
-          title: t('square_video_thumbnails', 'Square video thumbnails'),
-          detail: t(
-            'square_video_thumbnails_subtitle',
-            'Show music videos as squares everywhere, including the player.',
-          ),
-          keywords: 'content preferences video thumbnail cover artwork player',
-          control: bool(
-            'squareVideoThumbnails',
-            t('square_video_thumbnails', 'Square video thumbnails'),
-            t(
-              'square_video_thumbnails_subtitle',
-              'Show music videos as squares everywhere, including the player.',
-            ),
-          ),
-        },
         toggle(
           'hide_volume_bar',
           'hideVolumeBar',
@@ -899,6 +969,7 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
           id: 'app_language',
           title: t('app_language'),
           detail: 'Uses the original mobile translations for settings and navigation.',
+          keywords: 'locale translate language',
           control: choice(t('app_language'), p.language, LANGUAGES, (value) => {
             void set({ language: value }).catch((error) => setMessage(String(error)));
           }),
@@ -917,6 +988,7 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
         {
           id: 'show_nerd_stats',
           title: t('show_nerd_stats'),
+          keywords: 'codec bitrate sample rate khz bit depth debug telemetry',
           control: {
             kind: 'toggle',
             label: t('show_nerd_stats'),
@@ -933,11 +1005,13 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
     'export_compatible_downloads',
     'loudness_off_on_speaker',
     'automix_art_transition',
-    'automix_mini_art_transition',
+    'automix_performance',
+    'window_backdrop_app_background',
     'animated_cover_cellular',
-    'spotify_canvas_background',
-    'canvas_with_animated_cover',
-    'prioritize_spotify_canvas',
+    'spotify_canvas_mode',
+    'integrate_spotify_canvas',
+    'minimize_to_tray',
+    'close_to_tray',
   ]);
   const choices = new Set(['on_wifi', 'on_mobile_data', 'download_quality', 'automix_performance']);
   for (const section of sections) {
@@ -990,18 +1064,17 @@ export function settingsChoice(sections: SettingSection[], id: string) {
 }
 
 export function filterSettings(sections: SettingSection[], search: string): SettingSection[] {
-  const query = search.trim().toLocaleLowerCase();
+  const terms = search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return sections
     .map((section) => ({
       ...section,
-      rows: section.rows.filter(
-        (row) =>
-          row.show !== false &&
-          (!query ||
-            `${section.title} ${row.id} ${row.title} ${row.detail ?? ''} ${row.keywords ?? ''}`
-              .toLocaleLowerCase()
-              .includes(query)),
-      ),
+      rows: section.rows.filter((row) => {
+        if (row.show === false) return false;
+        if (!terms.length) return !row.searchOnly;
+        const haystack = `${section.title} ${row.id} ${row.title} ${row.detail ?? ''} ${row.keywords ?? ''}`
+          .toLocaleLowerCase();
+        return terms.every((term) => haystack.includes(term));
+      }),
     }))
     .filter((section) => section.rows.length > 0);
 }

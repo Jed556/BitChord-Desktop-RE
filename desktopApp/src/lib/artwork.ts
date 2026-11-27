@@ -8,18 +8,58 @@ const SQUARE_SIZES = [60, 120, 226, 544, 1200];
 
 const RESIZABLE = /googleusercontent\.com|ggpht\.com/;
 
+function pickSquareSize(needed: number, maxPx?: number): number {
+  if (maxPx !== undefined) {
+    const allowed = SQUARE_SIZES.filter((s) => s <= maxPx);
+    const pool = allowed.length ? allowed : [SQUARE_SIZES[0]!];
+    const clamped = Math.min(needed, maxPx);
+    return pool.find((s) => s >= clamped) ?? pool[pool.length - 1]!;
+  }
+  return SQUARE_SIZES.find((s) => s >= needed) ?? SQUARE_SIZES[SQUARE_SIZES.length - 1]!;
+}
+
 /**
  * Asks YouTube's image CDN for a size close to what's displayed (prompt §3):
  * the smallest standard size at least as large as the rendered pixels.
- * Non-square artwork (artist heroes) and i.ytimg.com thumbnails are fixed
- * sizes and pass through unchanged.
+ * When `maxPx` is provided (browsing shelves/lists), clamps square artwork and
+ * downsizes fixed CDN variants (YouTube video thumbs, Spotify, Apple Music) to
+ * avoid retaining oversized decoded bitmaps in memory.
  */
-export function sizedArtwork(url: string, cssPx: number, aspect = 1): string {
-  if (!RESIZABLE.test(url) || Math.abs(aspect - 1) > 0.01) return url;
+export function sizedArtwork(url: string, cssPx: number, aspect = 1, maxPx?: number): string {
   const dpr = Math.min(typeof window === 'undefined' ? 2 : window.devicePixelRatio || 1, 3);
   const needed = cssPx * dpr;
-  const size = SQUARE_SIZES.find((s) => s >= needed) ?? SQUARE_SIZES[SQUARE_SIZES.length - 1]!;
-  return artworkAtPixels(url, size);
+  if (RESIZABLE.test(url)) {
+    if (Math.abs(aspect - 1) <= 0.01) {
+      return artworkAtPixels(url, pickSquareSize(needed, maxPx));
+    }
+    if (maxPx !== undefined && /=w(\d+)-h\1(?:-|$)/.test(url)) {
+      return artworkAtPixels(url, pickSquareSize(needed, maxPx));
+    }
+    return url;
+  }
+  if (maxPx !== undefined) {
+    if (url.includes('ytimg.com/vi/') && maxPx <= 320) {
+      return url.replace(/\/(?:maxresdefault|sddefault|hqdefault)\.jpg/i, '/mqdefault.jpg');
+    }
+    if (url.includes('i.scdn.co/image/ab67616d0000b273')) {
+      if (maxPx <= 120) return url.replace('ab67616d0000b273', 'ab67616d00004851');
+      if (maxPx <= 300) return url.replace('ab67616d0000b273', 'ab67616d00001e02');
+    }
+    if (url.includes('mzstatic.com/image/thumb/')) {
+      return url.replace(
+        /\/(\d+)x(\d+)([a-z]+)\.(jpg|jpeg|png|webp)(\?.*)?$/i,
+        (match, wStr: string, hStr: string, mode: string, ext: string, query = '') => {
+          const w = Number(wStr);
+          const h = Number(hStr);
+          const peak = Math.max(w, h);
+          if (!peak || peak <= maxPx) return match;
+          const scale = maxPx / peak;
+          return `/${Math.max(1, Math.round(w * scale))}x${Math.max(1, Math.round(h * scale))}${mode}.${ext}${query}`;
+        },
+      );
+    }
+  }
+  return url;
 }
 
 /** A square artwork at an exact pixel size (Media Session, canvases). */

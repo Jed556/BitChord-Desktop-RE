@@ -256,6 +256,7 @@ export async function fetchLyricsRomanization(
   return { type: 'romanized', romanizations };
 }
 
+const MAX_LYRICS_CACHE_ENTRIES = 32;
 const translationCache = new Map<string, LyricsTranslationFetchResult>();
 const romanizationCache = new Map<string, LyricsRomanizationFetchResult>();
 const translationSourceLines = new Map<string, string[]>();
@@ -263,11 +264,23 @@ const romanizationSourceLines = new Map<string, string[]>();
 let activeTranslationSeq = 0;
 let activeRomanizationSeq = 0;
 
-export function clearTranslationCachesForTesting() {
+function setBounded<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > MAX_LYRICS_CACHE_ENTRIES) {
+    map.delete(map.keys().next().value!);
+  }
+}
+
+export function clearTranslatedLyricsCache(): void {
   translationCache.clear();
   romanizationCache.clear();
   translationSourceLines.clear();
   romanizationSourceLines.clear();
+}
+
+export function clearTranslationCachesForTesting() {
+  clearTranslatedLyricsCache();
   activeTranslationSeq = 0;
   activeRomanizationSeq = 0;
 }
@@ -612,8 +625,8 @@ export const useLyricsTranslationStore = create<LyricsTranslationStore>()((set, 
       }
 
       if (result.type === 'translated') {
-        translationCache.set(cacheKey, result);
-        translationSourceLines.set(cacheKey, linesToUse);
+        setBounded(translationCache, cacheKey, result);
+        setBounded(translationSourceLines, cacheKey, linesToUse);
         set({
           isTranslating: false,
           translations: result.translations,
@@ -625,20 +638,20 @@ export const useLyricsTranslationStore = create<LyricsTranslationStore>()((set, 
         });
         if (element) get().applyToElement(element);
       } else if (result.type === 'same-language') {
-        translationCache.set(cacheKey, result);
+        setBounded(translationCache, cacheKey, result);
         set({
           isTranslating: false,
           statusText: null,
         });
       } else {
-        translationCache.set(cacheKey, { type: 'error' });
+        setBounded(translationCache, cacheKey, { type: 'error' });
         set({
           isTranslating: false,
           statusText: null,
         });
       }
     } catch {
-      translationCache.set(cacheKey, { type: 'error' });
+      setBounded(translationCache, cacheKey, { type: 'error' });
     } finally {
       if (seq === activeTranslationSeq) {
         set({
@@ -720,8 +733,8 @@ export const useLyricsTranslationStore = create<LyricsTranslationStore>()((set, 
       }
 
       if (result.type === 'romanized') {
-        romanizationCache.set(cacheKey, result);
-        romanizationSourceLines.set(cacheKey, linesToUse);
+        setBounded(romanizationCache, cacheKey, result);
+        setBounded(romanizationSourceLines, cacheKey, linesToUse);
         set({
           isRomanizing: false,
           romanizations: result.romanizations,
@@ -733,20 +746,20 @@ export const useLyricsTranslationStore = create<LyricsTranslationStore>()((set, 
         });
         if (element) get().applyToElement(element);
       } else if (result.type === 'already-romanized') {
-        romanizationCache.set(cacheKey, result);
+        setBounded(romanizationCache, cacheKey, result);
         set({
           isRomanizing: false,
           statusText: null,
         });
       } else {
-        romanizationCache.set(cacheKey, { type: 'error' });
+        setBounded(romanizationCache, cacheKey, { type: 'error' });
         set({
           isRomanizing: false,
           statusText: null,
         });
       }
     } catch {
-      romanizationCache.set(cacheKey, { type: 'error' });
+      setBounded(romanizationCache, cacheKey, { type: 'error' });
     } finally {
       if (seq === activeRomanizationSeq) {
         set({
@@ -919,7 +932,7 @@ export function useTranslatedLyrics(input: Value<string | undefined>) {
     enabled: !!read(input) && !!prefs.current.values.translationLanguage,
     queryFn: () => translateTtml(read(input)!, prefs.current.values.translationLanguage),
     staleTime: Infinity,
-    gcTime: 1800000,
+    gcTime: 5 * 60_000,
     retry: false,
   }));
   return {

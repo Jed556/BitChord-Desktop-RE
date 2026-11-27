@@ -229,7 +229,8 @@
               <Artwork
                 url={item.thumbnail}
                 title=""
-                size={220}
+                size={effectiveLayout === 'tracks' ? 40 : effectiveLayout === 'circle' ? 140 : effectiveLayout === 'video' ? 220 : 180}
+                maxPixels={effectiveLayout === 'tracks' ? 120 : effectiveLayout === 'video' ? 320 : 226}
                 aspect={effectiveLayout === 'video' ? 16 / 9 : 1}
               />
               {#if isPlaying}

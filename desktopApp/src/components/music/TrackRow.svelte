@@ -83,6 +83,7 @@
       {#if variant === 'playlist'}<Artwork
           url={track.thumbnail ?? fallbackArtwork ?? null}
           size={40}
+          maxPixels={120}
           radius="var(--radius-artwork-small)"
         />{#if current && playing}<span
             class="pointer-events-none absolute inset-0 grid place-items-center rounded-artwork-sm text-white group-hover/row:invisible"

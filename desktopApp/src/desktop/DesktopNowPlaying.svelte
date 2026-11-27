@@ -9,7 +9,7 @@
   import TrackMenu from '@/components/music/TrackMenu.svelte';
   import PlayerArtworkSurface from '@/components/music/PlayerArtworkSurface.svelte';
   import { albumHref } from '@/components/music/links';
-  import { sizedArtwork } from '@/lib/artwork';
+  import { artworkAtPixels, sizedArtwork } from '@/lib/artwork';
   import { getPlayhead, usePlayer } from '@/state/player';
   import { useUi } from '@/state/ui';
   import { useHasVideo } from '@/state/video';
@@ -459,14 +459,14 @@
         class="desktop-simple-backdrop"
         aria-hidden="true"
         style:background-image={artworkUrl
-          ? `url(${JSON.stringify(sizedArtwork(artworkUrl, 226, 1))})`
+          ? `url(${JSON.stringify(artworkAtPixels(artworkUrl, 120))})`
           : undefined}
       ></div>
     {:else}<MeshBackdrop {artworkUrl} playing={playing && !spotifyCanvasReady} />{/if}
 
     <!-- Optional full bleed artwork behind backdrop -->
-    {#if p.fullBleedArtwork && artworkUrl}
-      <img src={sizedArtwork(artworkUrl, 226, 1)} alt="" class="desktop-full-bleed-art" />
+    {#if p.fullBleedArtwork && p.playerTheme !== 'simple' && artworkUrl}
+      <img src={sizedArtwork(artworkUrl, 226, 1, 226)} alt="" class="desktop-full-bleed-art" />
     {/if}
 
     <!-- Spotify Canvas full-screen background (fades in when fetched and ready) -->
@@ -567,7 +567,7 @@
                 </div>
               {/if}
 
-              {#key slideKey}
+              {#key slideSeq}
                 <div
                   class="desktop-art-slide is-current"
                   class:is-anim-in={!reduced && Boolean(outgoingItem && slideDirection !== 0)}

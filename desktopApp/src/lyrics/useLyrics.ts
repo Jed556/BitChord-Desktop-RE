@@ -62,7 +62,7 @@ export function useLyrics() {
       ],
       enabled: prefs.current.values.syncedLyrics && !!np?.videoId && !!np?.title,
       staleTime: Infinity,
-      gcTime: 30 * 60_000,
+      gcTime: 5 * 60_000,
       retry: false,
       queryFn: () => {
         const entry = player.queue[player.index];

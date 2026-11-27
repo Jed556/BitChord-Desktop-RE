@@ -186,6 +186,8 @@ export function scheduleTransition(req: TransitionRequest): TransitionPlan {
   const tEnd = t0 + durationSec;
   scheduleAfter(ctx, tEnd + 0.2, () => {
     from.eq.reset();
+    from.bypassFilters?.();
+    to.bypassFilters?.();
     from.setVolume(1);
   });
   glideRateToUnity(to, rate, tEnd);
@@ -303,6 +305,8 @@ function scheduleFilterMix(
   applyEqualPowerCross(from.gain.gain, to.gain.gain, t0, durationSec);
 
   // filters: outgoing high-pass rises, incoming low-pass opens
+  from.engageFilters?.();
+  to.engageFilters?.();
   const hp = from.sweep.highpass.frequency;
   const lp = to.sweep.lowpass.frequency;
   hp.cancelScheduledValues(t0 - 0.03);
@@ -323,6 +327,8 @@ function scheduleFilterMix(
     from.eq.reset();
     from.resetSweep();
     to.resetSweep();
+    from.bypassFilters?.();
+    to.bypassFilters?.();
     from.setVolume(1);
   });
   return {

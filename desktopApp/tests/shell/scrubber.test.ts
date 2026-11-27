@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, unmount, flushSync } from 'svelte';
 import Scrubber from '@/shell/Scrubber.svelte';
 import { usePlayer } from '@/state/player';
+import { useUi } from '@/state/ui';
 
 const transport = vi.hoisted(() => ({ audio: null as HTMLAudioElement | null, seek: vi.fn() }));
 vi.mock('@/state/player', async () => {
@@ -38,12 +39,14 @@ beforeEach(() => {
   transport.audio.currentTime = 25;
   transport.seek.mockClear();
   usePlayer.setState({ status: 'paused', mixing: false, deck: 0 });
+  useUi.setState({ fullScreen: false });
 });
 afterEach(async () => {
   if (app) await unmount(app);
   app = undefined;
   target.remove();
   transport.audio = null;
+  useUi.setState({ fullScreen: false });
 });
 function render() {
   app = mount(Scrubber, { target });
@@ -112,6 +115,23 @@ describe('translated media scrubber', () => {
     } finally {
       Object.defineProperty(document, 'hidden', { configurable: true, value: false });
       document.dispatchEvent(new Event('visibilitychange'));
+      raf.mockRestore();
+    }
+  });
+
+  it('pauses the mini scrubber while the full-screen player is open and resumes when closed', () => {
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
+    try {
+      usePlayer.setState({ status: 'playing', mixing: false, deck: 0 });
+      Object.defineProperty(transport.audio!, 'paused', { value: false, configurable: true });
+      useUi.setState({ fullScreen: true });
+      render();
+      expect(raf).not.toHaveBeenCalled();
+
+      useUi.setState({ fullScreen: false });
+      flushSync();
+      expect(raf).toHaveBeenCalled();
+    } finally {
       raf.mockRestore();
     }
   });

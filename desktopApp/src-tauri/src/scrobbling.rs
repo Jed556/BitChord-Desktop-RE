@@ -123,6 +123,9 @@ fn save(backend: &Backend, value: Value) -> Result<(), String> {
 fn public_state(c: &Value) -> Value {
     let lastfm_scrobble = c["lastfmScrobble"].as_bool().unwrap_or(true);
     let now_playing = c["nowPlaying"].as_bool().unwrap_or(true) && lastfm_scrobble;
+    let listenbrainz_scrobble = c["listenBrainzScrobble"].as_bool().unwrap_or(true);
+    let listenbrainz_now_playing =
+        c["listenBrainzNowPlaying"].as_bool().unwrap_or(true) && listenbrainz_scrobble;
     let lastfm_configured =
         resolve_lastfm_api_key(c).is_some() && resolve_lastfm_secret(c).is_some();
     json!({
@@ -136,6 +139,8 @@ fn public_state(c: &Value) -> Value {
         "lastfmLove": c["lastfmLove"].as_bool().unwrap_or(false),
         "listenBrainzEnabled": c["listenBrainzEnabled"].as_bool().unwrap_or(false),
         "listenBrainzConnected": c["listenBrainzToken"].as_str().is_some_and(|s| !s.is_empty()),
+        "listenBrainzScrobble": listenbrainz_scrobble,
+        "listenBrainzNowPlaying": listenbrainz_now_playing,
         "listenBrainzPrimary": c["listenBrainzPrimary"].as_bool().unwrap_or(false),
         "minDuration": c["minDuration"].as_u64().unwrap_or(30),
         "delayPercent": c["delayPercent"].as_u64().unwrap_or(50),
@@ -167,18 +172,27 @@ pub fn desktop_scrobble_configure(
         "lastfmPrimary",
         "lastfmLove",
         "listenBrainzEnabled",
+        "listenBrainzScrobble",
+        "listenBrainzNowPlaying",
         "listenBrainzPrimary",
     ] {
         if let Some(v) = change[key].as_bool() {
             c[key] = json!(v);
         }
     }
-    // Mirror mobile AppSettings: disabling Last.fm scrobbling also turns off Now Playing,
+    // Mirror mobile AppSettings: disabling scrobbling also turns off Now Playing,
     // and Now Playing requires Scrobble Tracks to be enabled.
     if change["lastfmScrobble"] == false {
         c["nowPlaying"] = json!(false);
     } else if change["nowPlaying"] == true && c["lastfmScrobble"].as_bool() == Some(false) {
         c["nowPlaying"] = json!(false);
+    }
+    if change["listenBrainzScrobble"] == false {
+        c["listenBrainzNowPlaying"] = json!(false);
+    } else if change["listenBrainzNowPlaying"] == true
+        && c["listenBrainzScrobble"].as_bool() == Some(false)
+    {
+        c["listenBrainzNowPlaying"] = json!(false);
     }
     for (key, min, max) in [
         ("minDuration", 15, 180),
@@ -196,8 +210,17 @@ pub fn desktop_scrobble_configure(
             }
             let trimmed = v.trim();
             c[key] = json!(trimmed);
-            if key == "listenBrainzToken" && trimmed.is_empty() {
-                c["listenBrainzEnabled"] = json!(false);
+            if key == "listenBrainzToken" {
+                if trimmed.is_empty() {
+                    c["listenBrainzEnabled"] = json!(false);
+                } else if change["listenBrainzScrobble"].is_null() {
+                    c["listenBrainzScrobble"] = json!(true);
+                    if c["listenBrainzNowPlaying"].is_null()
+                        || c["listenBrainzNowPlaying"] == false
+                    {
+                        c["listenBrainzNowPlaying"] = json!(true);
+                    }
+                }
             }
         }
     }
@@ -213,6 +236,8 @@ pub fn desktop_scrobble_configure(
     if change["disconnectListenBrainz"] == true {
         c["listenBrainzToken"] = json!("");
         c["listenBrainzEnabled"] = json!(false);
+        c["listenBrainzScrobble"] = json!(false);
+        c["listenBrainzNowPlaying"] = json!(false);
     }
     save(&backend, c.clone())?;
     Ok(public_state(&c))
@@ -446,7 +471,11 @@ pub async fn desktop_scrobble(
             errors.push(e);
         }
     }
-    if c["listenBrainzEnabled"] == true {
+    let lb_scrobble = c["listenBrainzScrobble"].as_bool().unwrap_or(true);
+    let lb_now_playing = c["listenBrainzNowPlaying"].as_bool().unwrap_or(true) && lb_scrobble;
+    if c["listenBrainzEnabled"] == true
+        && ((!now_playing && lb_scrobble) || (now_playing && lb_now_playing))
+    {
         if let Some(token) = c["listenBrainzToken"].as_str().filter(|s| !s.is_empty()) {
             let mut metadata = json!({
                 "artist_name": artist(c["listenBrainzPrimary"] == true),
@@ -553,6 +582,14 @@ mod tests {
         assert!(!encoded.contains("secret"));
         assert!(!encoded.contains("session\""));
         assert_eq!(state["lastfmConnected"], true);
+        assert_eq!(state["listenBrainzScrobble"], true);
+        assert_eq!(state["listenBrainzNowPlaying"], true);
+        let disabled = public_state(&json!({
+            "listenBrainzScrobble": false,
+            "listenBrainzNowPlaying": true
+        }));
+        assert_eq!(disabled["listenBrainzScrobble"], false);
+        assert_eq!(disabled["listenBrainzNowPlaying"], false);
     }
     #[test]
     fn api_signatures_sort_parameter_names() {

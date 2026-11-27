@@ -19,7 +19,7 @@ use std::{
 };
 use tauri::Manager;
 
-pub(crate) const MAX_MEDIA_ENTRIES: usize = 2048;
+pub(crate) const MAX_MEDIA_ENTRIES: usize = 512;
 
 pub(crate) struct MediaRegistry {
     entries: HashMap<String, Media>,
@@ -199,6 +199,8 @@ pub fn install(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>>
     let backend = Backend {
         client: reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(20))
+            .pool_max_idle_per_host(6)
+            .pool_idle_timeout(Duration::from_secs(15))
             .redirect(reqwest::redirect::Policy::limited(8))
             .user_agent(crate::providers::USER_AGENT)
             .build()?,
@@ -280,7 +282,7 @@ async fn proxy(
                 [
                     ("content-type", mime),
                     ("access-control-allow-origin", "*"),
-                    ("cache-control", "private, max-age=86400"),
+                    ("cache-control", "private, max-age=120"),
                 ],
                 bytes,
             )
@@ -671,11 +673,15 @@ pub async fn desktop_window(window: tauri::WebviewWindow, action: String) -> Res
                 .preference("trayIconEnabled")
                 .as_bool()
                 .unwrap_or(true);
-            if minimize_to_tray && tray_enabled {
+            let res = if minimize_to_tray && tray_enabled {
                 window.hide()
             } else {
                 window.minimize()
+            };
+            if res.is_ok() {
+                crate::memory::set_window_low_memory(&window, true);
             }
+            res
         }
         "maximize" => {
             if window.is_maximized().unwrap_or(false) {

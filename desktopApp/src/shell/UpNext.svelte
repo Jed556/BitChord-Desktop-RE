@@ -1,10 +1,13 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
+  import { get } from 'svelte/store';
+  import { createVirtualizer } from '@tanstack/svelte-virtual';
   import { Infinity as InfinityIcon, X } from 'lucide-svelte';
   import Artwork from '@/components/music/Artwork.svelte';
   import TrackMenu from '@/components/music/TrackMenu.svelte';
   import { openRowTrackMenu } from '@/components/music/trackMenuContext';
   import { formatDuration } from '@/components/music/links';
-  import { autoplaySectionStart } from '@/playback/queue/timeline';
+  import { autoplaySectionStart, type QueueEntry } from '@/playback/queue/timeline';
   import { usePlayer } from '@/state/player';
   import { useDesktopPreferences } from '@/desktop/preferences';
   import { readableStore } from '@/lib/reactivity.svelte';
@@ -29,6 +32,7 @@
   let dragFrom = $state<number | null>(null);
   let dragOverIndex = $state<number | null>(null);
   let dragOverPos = $state<'before' | 'after' | null>(null);
+  let scrollEl = $state<HTMLDivElement | null>(null);
 
   const canClear = $derived(queue.length > 1 && index < queue.length - 1);
   const autoplayAt = $derived(
@@ -52,6 +56,127 @@
   const afterAutoplay = $derived(upcoming.filter(({ at }) => at >= autoplayAt));
   const showNowPlaying = $derived((desktop || history.length > 0) && Boolean(queue[index]));
   const showContent = $derived(upcoming.length > 0 || showNowPlaying || history.length > 0);
+  const rowCount = $derived(history.length + (showNowPlaying ? 1 : 0) + upcoming.length);
+  const virtual = $derived(rowCount > 30);
+
+  type QueueRowSection = 'history' | 'now-playing' | 'up-next' | 'autoplay';
+  type QueueItem =
+    | { kind: 'heading'; key: string; label: string; secondary: boolean; height: number }
+    | { kind: 'autoplay-header'; key: string; height: number }
+    | {
+        kind: 'row';
+        key: string;
+        section: QueueRowSection;
+        entry: QueueEntry;
+        at: number;
+        height: number;
+      };
+
+  const flatItems = $derived.by<QueueItem[]>(() => {
+    const list: QueueItem[] = [];
+    if (history.length > 0) {
+      list.push({
+        kind: 'heading',
+        key: 'heading-history',
+        label: 'Previously Played',
+        secondary: true,
+        height: 44,
+      });
+      for (const { entry, at } of history) {
+        list.push({
+          kind: 'row',
+          key: `row-${entry.entryId}`,
+          section: 'history',
+          entry,
+          at,
+          height: 55,
+        });
+      }
+    }
+    if (showNowPlaying) {
+      const curEntry = queue[index]!;
+      list.push({
+        kind: 'heading',
+        key: 'heading-now-playing',
+        label: 'Now Playing',
+        secondary: true,
+        height: 44,
+      });
+      list.push({
+        kind: 'row',
+        key: `row-${curEntry.entryId}`,
+        section: 'now-playing',
+        entry: curEntry,
+        at: index,
+        height: 55,
+      });
+      if (upcoming.length > 0) {
+        list.push({
+          kind: 'heading',
+          key: 'heading-up-next',
+          label: 'Up Next',
+          secondary: false,
+          height: 44,
+        });
+      }
+    }
+    for (const { entry, at } of beforeAutoplay) {
+      list.push({
+        kind: 'row',
+        key: `row-${entry.entryId}`,
+        section: 'up-next',
+        entry,
+        at,
+        height: 55,
+      });
+    }
+    if (afterAutoplay.length > 0) {
+      list.push({
+        kind: 'autoplay-header',
+        key: 'autoplay-header',
+        height: 64,
+      });
+      for (const { entry, at } of afterAutoplay) {
+        list.push({
+          kind: 'row',
+          key: `row-${entry.entryId}`,
+          section: 'autoplay',
+          entry,
+          at,
+          height: 55,
+        });
+      }
+    }
+    return list;
+  });
+
+  const virtualizer = createVirtualizer<HTMLElement, HTMLElement>({
+    count: 0,
+    getScrollElement: () => scrollEl,
+    estimateSize: () => 55,
+    overscan: 4,
+    initialRect: { width: 400, height: 600 },
+  });
+
+  $effect(() => {
+    const list = flatItems;
+    const enabled = virtual;
+    const el = scrollEl;
+    untrack(() => {
+      const inst = get(virtualizer);
+      inst.setOptions({
+        count: enabled ? list.length : 0,
+        getScrollElement: () => el,
+        estimateSize: (i) => list[i]?.height ?? 55,
+        getItemKey: (i) => list[i]?.key ?? i,
+        overscan: 4,
+        initialRect: { width: 400, height: 600 },
+      });
+      inst.measure();
+    });
+  });
+
+  const virtualItems = $derived(virtual ? $virtualizer.getVirtualItems() : []);
 
   function handleDragStart(e: DragEvent, at: number) {
     if (!e.dataTransfer) return;
@@ -136,6 +261,97 @@
   </div>
 {/if}
 
+{#snippet renderQueueItem(item: QueueItem)}
+  {#if item.kind === 'heading'}
+    <h4
+      class={`flex h-[44px] items-center px-2.5 text-sm font-semibold ${item.secondary ? 'text-secondary' : ''}`}
+    >
+      {item.label}
+    </h4>
+  {:else if item.kind === 'autoplay-header'}
+    <div class="flex h-[64px] flex-col justify-end px-2.5 pb-2">
+      <h4 class="mb-0.5 flex items-center gap-1.5 type-callout-emphasized">
+        <InfinityIcon size={14} strokeWidth={2.4} /> AutoPlay
+      </h4>
+      <p class="type-callout text-secondary">Similar music, from YouTube Music’s radio.</p>
+    </div>
+  {:else}
+    {@const entry = item.entry}
+    {@const at = item.at}
+    {@const isNowPlaying = item.section === 'now-playing'}
+    {@const isDraggable = item.section === 'up-next' || item.section === 'autoplay'}
+    {@const isDropTarget = isNowPlaying || isDraggable}
+    {@const canRemove = item.section === 'history' || item.section === 'up-next'}
+    <div
+      role="listitem"
+      class={`queue-row group/row relative grid w-full h-[55px] grid-cols-[40px_minmax(0,1fr)_48px] items-center gap-x-3 rounded-row px-2.5 hover:bg-quinary${isDraggable ? ' cursor-grab active:cursor-grabbing' : ''}`}
+      class:is-dragging={isDraggable && dragFrom === at}
+      class:is-over-top={isDraggable &&
+        dragOverIndex === at &&
+        dragOverPos === 'before' &&
+        dragFrom !== null &&
+        dragFrom !== at}
+      class:is-over-bottom={isDropTarget &&
+        dragOverIndex === at &&
+        dragOverPos === 'after' &&
+        dragFrom !== null &&
+        dragFrom !== at}
+      draggable={isDraggable ? 'true' : undefined}
+      ondragstart={isDraggable ? (e) => handleDragStart(e, at) : undefined}
+      ondragover={isDropTarget ? (e) => handleDragOver(e, at) : undefined}
+      ondragleave={isDropTarget ? (e) => handleDragLeave(e, at) : undefined}
+      ondrop={isDropTarget
+        ? (e) => {
+            e.preventDefault();
+            handleDrop(at);
+          }
+        : undefined}
+      ondragend={isDraggable ? handleDragEnd : undefined}
+      ondblclick={() => usePlayer.getState().jumpTo(at)}
+      oncontextmenu={handleContextMenu}
+    >
+      <div class="relative size-10">
+        <Artwork url={entry.track.thumbnail} title={entry.track.title} size={40} maxPixels={120} />
+        {#if canRemove}
+          <button
+            class="absolute -top-1.5 -left-1.5 hidden size-[22px] place-items-center rounded-full bg-thick-material text-primary shadow-[0_1px_3px_#0004] [backdrop-filter:blur(10px)] group-hover/row:grid"
+            aria-label={`Remove ${entry.track.title}`}
+            title={`Remove ${entry.track.title}`}
+            onclick={(e) => {
+              e.stopPropagation();
+              usePlayer.getState().removeAt(at);
+            }}
+          >
+            <X size={12} strokeWidth={3} />
+          </button>
+        {/if}
+      </div>
+      <button
+        class="flex min-w-0 flex-col text-start"
+        onclick={() => usePlayer.getState().jumpTo(at)}
+        aria-label={`Play ${entry.track.title}`}
+      >
+        <span class="truncate type-body text-primary">{entry.track.title}</span>
+        <span class="truncate type-body text-secondary">
+          {entry.track.artists.map((a) => a.name).join(', ')}
+        </span>
+      </button>
+      <div class="relative grid h-full items-center justify-items-end pe-0.5">
+        <span
+          class="type-body tabular-nums text-secondary text-right group-focus-within/row:invisible group-hover/row:invisible group-has-[[data-open]]/row:invisible"
+        >
+          {formatDuration(entry.track.durationSec)}
+        </span>
+        <TrackMenu
+          track={entry.track}
+          queueIndex={at}
+          class="absolute inset-y-0 right-0 my-auto hidden size-7 place-items-center rounded-full text-key group-focus-within/row:grid group-hover/row:grid hover:bg-quinary data-open:grid"
+        />
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
 {#if !showContent}
   <div
     class="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-20 text-center type-callout text-secondary"
@@ -149,235 +365,27 @@
   </div>
 {:else}
   <div
+    bind:this={scrollEl}
     class={`min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-width:thin] ${desktop ? 'px-2.5 pb-5' : 'px-2 pb-[120px]'}`}
     use:scrollFade={{ enabled: true, fadeHeight: 28 }}
   >
-    {#if history.length > 0}
-      <h4 class="mx-2.5 my-3 text-sm font-semibold text-secondary">Previously Played</h4>
-      <ol class="flex flex-col">
-        {#each history as { entry, at } (entry.entryId)}
-          <li
-            class="queue-row group/row relative grid w-full h-[55px] grid-cols-[40px_minmax(0,1fr)_48px] items-center gap-x-3 rounded-row px-2.5 hover:bg-quinary"
-            ondblclick={() => usePlayer.getState().jumpTo(at)}
-            oncontextmenu={handleContextMenu}
-          >
-            <div class="relative size-10">
-              <Artwork url={entry.track.thumbnail} title={entry.track.title} size={40} />
-              <button
-                class="absolute -top-1.5 -left-1.5 hidden size-[22px] place-items-center rounded-full bg-thick-material text-primary shadow-[0_1px_3px_#0004] [backdrop-filter:blur(10px)] group-hover/row:grid"
-                aria-label={`Remove ${entry.track.title}`}
-                title={`Remove ${entry.track.title}`}
-                onclick={(e) => {
-                  e.stopPropagation();
-                  usePlayer.getState().removeAt(at);
-                }}
-              >
-                <X size={12} strokeWidth={3} />
-              </button>
+    {#if virtual}
+      <div style:height={`${$virtualizer.getTotalSize()}px`} class="relative" role="list">
+        {#each virtualItems as vItem (vItem.key)}
+          {@const item = flatItems[vItem.index]}
+          {#if item}
+            <div class="absolute inset-x-0 top-0" style:transform={`translateY(${vItem.start}px)`}>
+              {@render renderQueueItem(item)}
             </div>
-            <button
-              class="flex min-w-0 flex-col text-start"
-              onclick={() => usePlayer.getState().jumpTo(at)}
-              aria-label={`Play ${entry.track.title}`}
-            >
-              <span class="truncate type-body text-primary">{entry.track.title}</span>
-              <span class="truncate type-body text-secondary">
-                {entry.track.artists.map((a) => a.name).join(', ')}
-              </span>
-            </button>
-            <div class="relative grid h-full items-center justify-items-end pe-0.5">
-              <span
-                class="type-body tabular-nums text-secondary text-right group-focus-within/row:invisible group-hover/row:invisible group-has-[[data-open]]/row:invisible"
-              >
-                {formatDuration(entry.track.durationSec)}
-              </span>
-              <TrackMenu
-                track={entry.track}
-                queueIndex={at}
-                class="absolute inset-y-0 right-0 my-auto hidden size-7 place-items-center rounded-full text-key group-focus-within/row:grid group-hover/row:grid hover:bg-quinary data-open:grid"
-              />
-            </div>
-          </li>
+          {/if}
         {/each}
-      </ol>
-    {/if}
-
-    {#if showNowPlaying}
-      {@const curEntry = queue[index]!}
-      <h4 class="mx-2.5 my-3 text-sm font-semibold text-secondary">Now Playing</h4>
-      <ol class="flex flex-col">
-        <li
-          class="queue-row group/row relative grid w-full h-[55px] grid-cols-[40px_minmax(0,1fr)_48px] items-center gap-x-3 rounded-row px-2.5 hover:bg-quinary"
-          class:is-over-bottom={dragOverIndex === index &&
-            dragOverPos === 'after' &&
-            dragFrom !== null &&
-            dragFrom !== index}
-          ondragover={(e) => handleDragOver(e, index)}
-          ondragleave={(e) => handleDragLeave(e, index)}
-          ondrop={(e) => {
-            e.preventDefault();
-            handleDrop(index);
-          }}
-          ondblclick={() => usePlayer.getState().jumpTo(index)}
-          oncontextmenu={handleContextMenu}
-        >
-          <div class="relative size-10">
-            <Artwork url={curEntry.track.thumbnail} title={curEntry.track.title} size={40} />
-          </div>
-          <button
-            class="flex min-w-0 flex-col text-start"
-            onclick={() => usePlayer.getState().jumpTo(index)}
-            aria-label={`Play ${curEntry.track.title}`}
-          >
-            <span class="truncate type-body text-primary">{curEntry.track.title}</span>
-            <span class="truncate type-body text-secondary">
-              {curEntry.track.artists.map((a) => a.name).join(', ')}
-            </span>
-          </button>
-          <div class="relative grid h-full items-center justify-items-end pe-0.5">
-            <span
-              class="type-body tabular-nums text-secondary text-right group-focus-within/row:invisible group-hover/row:invisible group-has-[[data-open]]/row:invisible"
-            >
-              {formatDuration(curEntry.track.durationSec)}
-            </span>
-            <TrackMenu
-              track={curEntry.track}
-              queueIndex={index}
-              class="absolute inset-y-0 right-0 my-auto hidden size-7 place-items-center rounded-full text-key group-focus-within/row:grid group-hover/row:grid hover:bg-quinary data-open:grid"
-            />
-          </div>
-        </li>
-      </ol>
-      {#if upcoming.length > 0}
-        <h4 class="mx-2.5 my-3 text-sm font-semibold">Up Next</h4>
-      {/if}
-    {/if}
-
-    <ol class="flex flex-col">
-      {#each beforeAutoplay as { entry, at } (entry.entryId)}
-        <li
-          class="queue-row group/row relative grid w-full h-[55px] grid-cols-[40px_minmax(0,1fr)_48px] items-center gap-x-3 rounded-row px-2.5 hover:bg-quinary cursor-grab active:cursor-grabbing"
-          class:is-dragging={dragFrom === at}
-          class:is-over-top={dragOverIndex === at &&
-            dragOverPos === 'before' &&
-            dragFrom !== null &&
-            dragFrom !== at}
-          class:is-over-bottom={dragOverIndex === at &&
-            dragOverPos === 'after' &&
-            dragFrom !== null &&
-            dragFrom !== at}
-          draggable="true"
-          ondragstart={(e) => handleDragStart(e, at)}
-          ondragover={(e) => handleDragOver(e, at)}
-          ondragleave={(e) => handleDragLeave(e, at)}
-          ondrop={(e) => {
-            e.preventDefault();
-            handleDrop(at);
-          }}
-          ondragend={handleDragEnd}
-          ondblclick={() => usePlayer.getState().jumpTo(at)}
-          oncontextmenu={handleContextMenu}
-        >
-          <div class="relative size-10">
-            <Artwork url={entry.track.thumbnail} title={entry.track.title} size={40} />
-            <button
-              class="absolute -top-1.5 -left-1.5 hidden size-[22px] place-items-center rounded-full bg-thick-material text-primary shadow-[0_1px_3px_#0004] [backdrop-filter:blur(10px)] group-hover/row:grid"
-              aria-label={`Remove ${entry.track.title}`}
-              title={`Remove ${entry.track.title}`}
-              onclick={(e) => {
-                e.stopPropagation();
-                usePlayer.getState().removeAt(at);
-              }}
-            >
-              <X size={12} strokeWidth={3} />
-            </button>
-          </div>
-          <button
-            class="flex min-w-0 flex-col text-start"
-            onclick={() => usePlayer.getState().jumpTo(at)}
-            aria-label={`Play ${entry.track.title}`}
-          >
-            <span class="truncate type-body text-primary">{entry.track.title}</span>
-            <span class="truncate type-body text-secondary">
-              {entry.track.artists.map((a) => a.name).join(', ')}
-            </span>
-          </button>
-          <div class="relative grid h-full items-center justify-items-end pe-0.5">
-            <span
-              class="type-body tabular-nums text-secondary text-right group-focus-within/row:invisible group-hover/row:invisible group-has-[[data-open]]/row:invisible"
-            >
-              {formatDuration(entry.track.durationSec)}
-            </span>
-            <TrackMenu
-              track={entry.track}
-              queueIndex={at}
-              class="absolute inset-y-0 right-0 my-auto hidden size-7 place-items-center rounded-full text-key group-focus-within/row:grid group-hover/row:grid hover:bg-quinary data-open:grid"
-            />
-          </div>
-        </li>
-      {/each}
-    </ol>
-
-    {#if afterAutoplay.length > 0}
-      <h4 class="mx-2.5 mt-[18px] mb-0.5 flex items-center gap-1.5 type-callout-emphasized">
-        <InfinityIcon size={14} strokeWidth={2.4} /> AutoPlay
-      </h4>
-      <p class="mx-2.5 mb-2 type-callout text-secondary">
-        Similar music, from YouTube Music’s radio.
-      </p>
-      <ol class="flex flex-col">
-        {#each afterAutoplay as { entry, at } (entry.entryId)}
-          <li
-            class="queue-row group/row relative grid w-full h-[55px] grid-cols-[40px_minmax(0,1fr)_48px] items-center gap-x-3 rounded-row px-2.5 hover:bg-quinary cursor-grab active:cursor-grabbing"
-            class:is-dragging={dragFrom === at}
-            class:is-over-top={dragOverIndex === at &&
-              dragOverPos === 'before' &&
-              dragFrom !== null &&
-              dragFrom !== at}
-            class:is-over-bottom={dragOverIndex === at &&
-              dragOverPos === 'after' &&
-              dragFrom !== null &&
-              dragFrom !== at}
-            draggable="true"
-            ondragstart={(e) => handleDragStart(e, at)}
-            ondragover={(e) => handleDragOver(e, at)}
-            ondragleave={(e) => handleDragLeave(e, at)}
-            ondrop={(e) => {
-              e.preventDefault();
-              handleDrop(at);
-            }}
-            ondragend={handleDragEnd}
-            ondblclick={() => usePlayer.getState().jumpTo(at)}
-            oncontextmenu={handleContextMenu}
-          >
-            <div class="relative size-10">
-              <Artwork url={entry.track.thumbnail} title={entry.track.title} size={40} />
-            </div>
-            <button
-              class="flex min-w-0 flex-col text-start"
-              onclick={() => usePlayer.getState().jumpTo(at)}
-              aria-label={`Play ${entry.track.title}`}
-            >
-              <span class="truncate type-body text-primary">{entry.track.title}</span>
-              <span class="truncate type-body text-secondary">
-                {entry.track.artists.map((a) => a.name).join(', ')}
-              </span>
-            </button>
-            <div class="relative grid h-full items-center justify-items-end pe-0.5">
-              <span
-                class="type-body tabular-nums text-secondary text-right group-focus-within/row:invisible group-hover/row:invisible group-has-[[data-open]]/row:invisible"
-              >
-                {formatDuration(entry.track.durationSec)}
-              </span>
-              <TrackMenu
-                track={entry.track}
-                queueIndex={at}
-                class="absolute inset-y-0 right-0 my-auto hidden size-7 place-items-center rounded-full text-key group-focus-within/row:grid group-hover/row:grid hover:bg-quinary data-open:grid"
-              />
-            </div>
-          </li>
+      </div>
+    {:else}
+      <div class="flex flex-col" role="list">
+        {#each flatItems as item (item.key)}
+          {@render renderQueueItem(item)}
         {/each}
-      </ol>
+      </div>
     {/if}
   </div>
 {/if}

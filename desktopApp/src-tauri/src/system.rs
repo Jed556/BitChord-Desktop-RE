@@ -151,6 +151,8 @@ pub fn desktop_art_url(
         });
     Ok(format!("http://127.0.0.1:{}/media/{id}", backend.port))
 }
+static IMAGE_FETCH_SEMAPHORE: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(8);
+
 pub async fn cached_image(backend: &Backend, url: &str) -> Result<(Vec<u8>, &'static str), String> {
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     url.hash(&mut hasher);
@@ -161,6 +163,15 @@ pub async fn cached_image(backend: &Backend, url: &str) -> Result<(Vec<u8>, &'st
         .join("image-cache");
     fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
     let file = directory.join(format!("{:016x}", hasher.finish()));
+    if let Ok(bytes) = tokio::fs::read(&file).await {
+        if let Some(mime) = crate::library::image_mime(&bytes) {
+            return Ok((bytes, mime));
+        }
+    }
+    let _permit = IMAGE_FETCH_SEMAPHORE
+        .acquire()
+        .await
+        .map_err(|_| "Artwork cache unavailable".to_string())?;
     if let Ok(bytes) = tokio::fs::read(&file).await {
         if let Some(mime) = crate::library::image_mime(&bytes) {
             return Ok((bytes, mime));

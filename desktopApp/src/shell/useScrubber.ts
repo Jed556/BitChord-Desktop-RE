@@ -77,7 +77,7 @@ function stepPulse(
  * nothing re-renders. Pressing or dragging on the scrubber seeks on release.
  * Shared by the LCD and the full-screen player.
  */
-export function useScrubber() {
+export function useScrubber(options?: { active?: () => boolean }) {
   const bar = state<HTMLDivElement | null>(null);
   const elapsed = state<HTMLSpanElement | null>(null);
   const remaining = state<HTMLSpanElement | null>(null);
@@ -106,6 +106,7 @@ export function useScrubber() {
   effect(() => {
     const { status, deck, mixing } = player.current;
     const docVisible = visible.current;
+    const isActive = options?.active ? options.active() : true;
     const dragging = draggingState.current;
     void status;
     void deck;
@@ -113,6 +114,26 @@ export function useScrubber() {
     const element = bar.current;
     if (!audio || !element) return;
     let frame = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let lastProgress = -1;
+    let lastOpacity = '';
+    let lastElapsed = '';
+    let lastRemaining = '';
+    let lastQualityOpacity = '';
+    let lastQualityPointer = '';
+    let lastMixOpacity = '';
+
+    const clearScheduled = () => {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
     const draw = () => {
       const duration = audio.duration;
       // during a loop mix the element is paused under the decks: the mix's own playhead
@@ -126,26 +147,90 @@ export function useScrubber() {
       const beat = dragging === null ? getMixBeat() : null;
       const isMixing = (dragging === null && beat !== null) || mixing;
       const mix = stepPulse(pulse.current, performance.now(), beat, paused, isMixing);
-      element.style.setProperty('--progress', String(base + (1 - base) * mix.cover));
-      element.style.opacity = mix.active ? String(mix.alpha) : '';
-      if (elapsed.current) elapsed.current.textContent = clock(time);
-      if (remaining.current) remaining.current.textContent = `-${clock((duration || 0) - time)}`;
-      if (qualityLabel.current) {
-        qualityLabel.current.style.opacity = mix.active ? String(1 - mix.cover) : '';
-        qualityLabel.current.style.pointerEvents = mix.active && mix.cover > 0.5 ? 'none' : '';
+      const progress = base + (1 - base) * mix.cover;
+      if (lastProgress < 0 || Math.abs(progress - lastProgress) >= 0.0004 || progress === 0 || progress === 1) {
+        lastProgress = progress;
+        element.style.setProperty('--progress', String(progress));
       }
-      if (mixLabel.current)
-        mixLabel.current.style.opacity = mix.active
+      const nextOpacity = mix.active ? String(mix.alpha) : '';
+      if (nextOpacity !== lastOpacity) {
+        lastOpacity = nextOpacity;
+        element.style.opacity = nextOpacity;
+      }
+      if (elapsed.current) {
+        const nextElapsed = clock(time);
+        if (nextElapsed !== lastElapsed) {
+          lastElapsed = nextElapsed;
+          elapsed.current.textContent = nextElapsed;
+        }
+      }
+      if (remaining.current) {
+        const nextRemaining = `-${clock((duration || 0) - time)}`;
+        if (nextRemaining !== lastRemaining) {
+          lastRemaining = nextRemaining;
+          remaining.current.textContent = nextRemaining;
+        }
+      }
+      if (qualityLabel.current) {
+        const nextQOpacity = mix.active ? String(1 - mix.cover) : '';
+        const nextQPointer = mix.active && mix.cover > 0.5 ? 'none' : '';
+        if (nextQOpacity !== lastQualityOpacity) {
+          lastQualityOpacity = nextQOpacity;
+          qualityLabel.current.style.opacity = nextQOpacity;
+        }
+        if (nextQPointer !== lastQualityPointer) {
+          lastQualityPointer = nextQPointer;
+          qualityLabel.current.style.pointerEvents = nextQPointer;
+        }
+      }
+      if (mixLabel.current) {
+        const nextMixOpacity = mix.active
           ? String(mix.cover * (0.35 + 0.65 * mix.alpha))
           : '0';
-      if (docVisible && (!paused || dragging !== null || mix.active || beat || mixing))
-        frame = requestAnimationFrame(draw);
+        if (nextMixOpacity !== lastMixOpacity) {
+          lastMixOpacity = nextMixOpacity;
+          mixLabel.current.style.opacity = nextMixOpacity;
+        }
+      }
+      const continuous = dragging !== null || mix.active || Boolean(beat) || mixing;
+      const animateNow = !paused || continuous;
+      return { animateNow, continuous };
     };
-    draw();
-    const onSeeked = () => draw();
+
+    const scheduleNext = (continuous: boolean, immediateRaf: boolean) => {
+      if (continuous || immediateRaf) {
+        frame = requestAnimationFrame(onFrame);
+      } else {
+        timer = setTimeout(() => {
+          timer = null;
+          frame = requestAnimationFrame(onFrame);
+        }, 200);
+      }
+    };
+
+    const onFrame = () => {
+      frame = 0;
+      const next = draw();
+      if (docVisible && isActive && next.animateNow) {
+        scheduleNext(next.continuous, false);
+      }
+    };
+
+    const initial = draw();
+    if (docVisible && isActive && initial.animateNow) {
+      scheduleNext(initial.continuous, true);
+    }
+
+    const onSeeked = () => {
+      clearScheduled();
+      const next = draw();
+      if (docVisible && isActive && next.animateNow) {
+        scheduleNext(next.continuous, true);
+      }
+    };
     audio.addEventListener('seeked', onSeeked);
     return () => {
-      cancelAnimationFrame(frame);
+      clearScheduled();
       audio.removeEventListener('seeked', onSeeked);
     };
   });

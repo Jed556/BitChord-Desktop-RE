@@ -369,10 +369,48 @@ describe('DesktopNowPlaying v1.10 track slide & AutoMix cover dissolve', () => {
     expect(target.querySelector('.desktop-art-slide.is-outgoing')).toBeNull();
 
     // Both main expanded art and mini LCD art render the AutoMix dissolve layers.
+    const expandedPlainBefore = target.querySelector<HTMLImageElement>(
+      '[data-player-artwork="expanded"] [data-automix-plain]',
+    );
+    expect(expandedPlainBefore).not.toBeNull();
     expect(target.querySelector('[data-player-artwork="expanded"] [data-automix-outgoing]')).not.toBeNull();
     expect(target.querySelector('[data-player-artwork="expanded"] [data-automix-reveal]')).not.toBeNull();
     expect(target.querySelector('[data-player-artwork="mini"] [data-automix-outgoing]')).not.toBeNull();
     expect(target.querySelector('[data-player-artwork="mini"] [data-automix-reveal]')).not.toBeNull();
+
+    // Completing the dissolve removes the overlay while keeping the exact same destination <img> mounted.
+    autoMixVisualFeed.complete(gen);
+    flushSync();
+    expect(target.querySelector('[data-player-artwork="expanded"] [data-automix-outgoing]')).toBeNull();
+    expect(
+      target.querySelector<HTMLImageElement>('[data-player-artwork="expanded"] [data-automix-plain]'),
+    ).toBe(expandedPlainBefore);
+
+    // Re-arm and start a new dissolve to verify preference toggle & cancel cleanup.
+    const gen2 = autoMixVisualFeed.arm(
+      { entryId: 'e-2', videoId: track2.videoId, artworkUrl: track2.thumbnail },
+      { entryId: 'e-1', videoId: track.videoId, artworkUrl: track.thumbnail },
+      25,
+      35,
+    );
+    vi.advanceTimersByTime(2000);
+    autoMixVisualFeed.start(gen2, 25, 35);
+    autoMixVisualFeed.swap(gen2, 30, 35);
+    autoMixVisualFeed.advance(gen2, 31.4, 35);
+    usePlayer.setState({
+      index: 0,
+      lastTransition: { kind: 'automix', seq: 2 },
+      nowPlaying: {
+        videoId: track.videoId,
+        title: track.title,
+        artist: 'Artist',
+        artworkUrl: track.thumbnail,
+        durationSec: 200,
+        stream: null,
+        streamInfo: null,
+      },
+    });
+    flushSync();
 
     // Toggling off the preference removes the dissolve immediately.
     useDesktopPreferences.setState({
@@ -387,9 +425,59 @@ describe('DesktopNowPlaying v1.10 track slide & AutoMix cover dissolve', () => {
     expect(target.querySelector('[data-player-artwork="mini"] [data-automix-outgoing]')).not.toBeNull();
 
     // Cancelling the feed tears down remaining dissolve layers.
-    autoMixVisualFeed.cancel(gen);
+    autoMixVisualFeed.cancel(gen2);
     flushSync();
     expect(target.querySelector('[data-player-artwork="mini"] [data-automix-outgoing]')).toBeNull();
+  });
+
+  it('shows the cached low-res placeholder behind full-screen artwork and fades in the high-res image on load', () => {
+    vi.useFakeTimers();
+    useDesktopPreferences.setState({ values: { ...DEFAULT_PREFERENCES } });
+    const resizableUrl = 'https://lh3.googleusercontent.com/cover=w1200-h1200-l90-rj';
+    usePlayer.setState({
+      queue: [
+        {
+          entryId: 'e-res',
+          track: { ...track, thumbnail: resizableUrl },
+          tier: 'context',
+          source: null,
+        },
+      ],
+      index: 0,
+      status: 'playing',
+      nowPlaying: {
+        videoId: track.videoId,
+        title: track.title,
+        artist: 'Artist',
+        artworkUrl: resizableUrl,
+        durationSec: 200,
+        stream: null,
+        streamInfo: null,
+      },
+    });
+    app = mount(DesktopNowPlayingHarness, { target });
+    flushSync();
+
+    const lowRes = target.querySelector<HTMLImageElement>(
+      '[data-player-artwork="expanded"] [data-automix-lowres]',
+    );
+    const highRes = target.querySelector<HTMLImageElement>(
+      '[data-player-artwork="expanded"] [data-automix-plain]',
+    );
+    expect(lowRes).not.toBeNull();
+    expect(lowRes?.src).toContain('=w120-h120-l90-rj');
+    expect(highRes).not.toBeNull();
+    expect(highRes?.style.opacity).toBe('0');
+
+    highRes!.dispatchEvent(new Event('load'));
+    flushSync();
+    expect(highRes?.style.opacity).toBe('1');
+
+    vi.advanceTimersByTime(300);
+    flushSync();
+    expect(
+      target.querySelector('[data-player-artwork="expanded"] [data-automix-lowres]'),
+    ).toBeNull();
   });
 
   it('suppresses directional slide animations when reduceAnimation is enabled', () => {

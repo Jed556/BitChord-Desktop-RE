@@ -42,9 +42,11 @@ pub async fn desktop_automix_analyze(
         return Err("Expected binary Automix PCM".into());
     };
     let bytes = bytes.clone();
-    tauri::async_runtime::spawn_blocking(move || analyze(&bytes))
+    let result = tauri::async_runtime::spawn_blocking(move || analyze(&bytes))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    crate::memory::trim_current_process_working_set();
+    result
 }
 
 #[cfg(test)]

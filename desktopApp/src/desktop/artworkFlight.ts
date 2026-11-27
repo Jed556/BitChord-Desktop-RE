@@ -1,4 +1,4 @@
-import { originalArtwork } from '@/lib/artwork';
+import { sizedArtwork } from '@/lib/artwork';
 import { claimPlayerArtwork } from '@/components/music/playerArtwork';
 
 export interface ArtworkFlightOptions {
@@ -79,24 +79,25 @@ function createFlight(modal: HTMLElement, options: ArtworkFlightOptions): Flight
   });
   element.setAttribute('aria-hidden', 'true');
 
-  const miniImg = miniEl?.querySelector('img');
-  const expandedImg = expandedEl?.querySelector('img');
+  const miniImg = miniEl?.querySelector<HTMLImageElement>('img[data-automix-plain], img');
+  const expandedImg = expandedEl?.querySelector<HTMLImageElement>(
+    'img[data-automix-plain], img:not([data-automix-lowres])',
+  );
   const fallback =
     miniImg?.currentSrc ||
     miniImg?.src ||
-    (options.artworkUrl ? originalArtwork(options.artworkUrl) : undefined);
+    (options.artworkUrl ? sizedArtwork(options.artworkUrl, 64, 1, 226) : undefined);
   const source =
     expandedImg?.currentSrc ||
     expandedImg?.src ||
-    (options.artworkUrl ? originalArtwork(options.artworkUrl) : fallback);
+    (options.artworkUrl ? sizedArtwork(options.artworkUrl, 540, 1) : fallback);
   if (fallback) {
-    element.style.backgroundImage = `url("${fallback}")`;
+    element.style.backgroundImage = `url(${JSON.stringify(fallback)})`;
     element.style.backgroundSize = 'cover';
     element.style.backgroundPosition = 'center';
   }
-  if (source) {
+  if (source && source !== fallback) {
     const img = document.createElement('img');
-    img.src = source;
     img.alt = '';
     img.decoding = 'async';
     img.referrerPolicy = 'no-referrer';
@@ -108,7 +109,18 @@ function createFlight(modal: HTMLElement, options: ArtworkFlightOptions): Flight
       height: '100%',
       objectFit: 'cover',
       borderRadius: 'inherit',
+      opacity: '0',
+      transition: reducedMotion(options) ? 'none' : 'opacity 180ms ease-out',
     });
+    const reveal = () => {
+      img.style.opacity = '1';
+    };
+    img.addEventListener('load', reveal, { once: true });
+    img.src = source;
+    if (img.complete && img.naturalWidth > 0) {
+      img.style.transition = 'none';
+      img.style.opacity = '1';
+    }
     element.append(img);
   }
 
@@ -184,6 +196,7 @@ export async function flyArtworkOpen(
 ): Promise<void> {
   cancelArtworkFlight();
   if (reducedMotion(options)) return;
+  document.body.setAttribute('data-artwork-docking', 'true');
   modal.style.transform = `translateY(${modal.clientHeight || window.innerHeight}px)`;
   const pendingRevision = revision;
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));

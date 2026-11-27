@@ -45,7 +45,7 @@ function pump() {
 async function initialize(code: string, source: Source, module: SpineModule) {
   const QuickJS = await newQuickJSWASMModuleFromVariant(newVariant(RELEASE_SYNC, { wasmLocation }));
   vm = QuickJS.newContext();
-  vm.runtime.setMemoryLimit(32 * 1024 * 1024);
+  vm.runtime.setMemoryLimit(16 * 1024 * 1024);
   vm.runtime.setMaxStackSize(512 * 1024);
   vm.runtime.setInterruptHandler(() => Date.now() > deadline);
   base = new URL('.', new URL(module.download, source.url)).toString();

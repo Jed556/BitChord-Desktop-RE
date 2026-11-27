@@ -9,6 +9,8 @@
 
 ### Redesigned & Revived Cross-Platform Desktop Client for BitChord
 
+Built with Tauri, Rust, and Svelte 5 to favor the lowest possible memory and CPU usage.
+
 <br/>
 
 <p>
@@ -61,6 +63,12 @@
 - **Animated album canvas** — motion artwork from Apple Music and Spotify on the now-playing screen.
 - **Word-synced & translated lyrics** — Apple-like lyrics animation via [`@uimaxbai/am-lyrics`](https://github.com/binimum/am-lyrics) with multi-provider fallback and live lyrics translation.
 - **Desktop integration** — system tray controls, global media controls, and signed in-app auto-updates via Tauri Updater.
+
+#### Performance & Efficiency
+- **Low memory & CPU footprint** — built on Tauri, native Rust services, and Svelte 5 to favor the lowest possible RAM and CPU usage.
+- **Idle & minimized memory trimming** — automatically lowers WebView2 memory usage, trims the working set, pauses animated artwork/shaders, releases WebGL/canvas buffers, and unloads cached browsing images when minimized or hidden to tray without interrupting playback.
+- **AutoMix analysis memory note** — increased memory usage can be seen when AutoMix is actively analyzing songs (running on-device beat and vocal detection models); analysis workers and temporary audio buffers are released automatically once analysis completes.
+- **Optional low-overhead visuals** — built-in **Glass & blur** (`Light frosted` and `Solid`) and **Reduce animation** toggles (plus OS reduced-motion/transparency support) to further cut GPU and CPU load.
 
     </td>
   </tr>

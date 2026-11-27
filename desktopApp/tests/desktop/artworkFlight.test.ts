@@ -175,6 +175,33 @@ it('slides even when the mini artwork is hidden', async () => {
   await closing;
 });
 
+it('uses mini low-res background and fades in high-res flight image when not yet loaded', async () => {
+  const miniLow = document.createElement('img');
+  miniLow.src = 'https://lh3.googleusercontent.com/cover=w120-h120-l90-rj';
+  mini.append(miniLow);
+
+  const expandedLow = document.createElement('img');
+  expandedLow.setAttribute('data-automix-lowres', '');
+  expandedLow.src = miniLow.src;
+  const expandedHigh = document.createElement('img');
+  expandedHigh.setAttribute('data-automix-plain', '');
+  expandedHigh.src = 'https://lh3.googleusercontent.com/cover=w1200-h1200-l90-rj';
+  expanded.append(expandedLow, expandedHigh);
+
+  const opening = flyArtworkOpen(modal);
+  await Promise.resolve();
+  const flightEl = document.querySelector<HTMLElement>('.desktop-artwork-flight')!;
+  expect(flightEl.style.backgroundImage).toContain('w120-h120-l90-rj');
+  const flightImg = flightEl.querySelector('img')!;
+  expect(flightImg.src).toBe(expandedHigh.src);
+  expect(flightImg.style.opacity).toBe('0');
+
+  flightImg.dispatchEvent(new Event('load'));
+  expect(flightImg.style.opacity).toBe('1');
+  finishAnimations();
+  await opening;
+});
+
 it('honors reduced motion for opening, settling, and closing', async () => {
   const options = { reduced: true };
   await flyArtworkOpen(modal, options);

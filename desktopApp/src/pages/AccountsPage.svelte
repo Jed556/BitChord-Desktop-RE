@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ChevronLeft, ChevronRight, Cloud, History, User, Check } from 'lucide-svelte';
+  import { ChevronLeft, ChevronRight, Cloud, History, Sparkles, User, Check } from 'lucide-svelte';
   import PageHeader from '@/components/PageHeader.svelte';
   import Modal from '@/components/Modal.svelte';
   import AccountRow from '@/components/settings/AccountRow.svelte';
@@ -23,6 +23,7 @@
     loginLastfm,
   } from '@/desktop/scrobbling';
   import { desktop, invoke } from '@/desktop/api';
+  import { useDesktopPreferences } from '@/desktop/preferences';
   import { readableStore } from '@/lib/reactivity.svelte';
   import DiscordSettingsPage from './DiscordSettingsPage.svelte';
   let {
@@ -36,7 +37,8 @@
     spConnect = useSetSpotifyConnected(),
     select = useSelectChannel();
   const localDiscord = readableStore(useLocalDiscord),
-    scrobbling = readableStore(useScrobbling);
+    scrobbling = readableStore(useScrobbling),
+    prefs = readableStore(useDesktopPreferences);
   const yt = $derived(youtube.current.state === 'ready' ? youtube.current.auth : null),
     sp = $derived(spotify.current.state === 'ready' ? spotify.current.auth : null),
     active = $derived(yt?.active),
@@ -63,9 +65,11 @@
       ? 'Tap to connect'
       : !discordEnabled
         ? 'Connected · presence off'
-        : discord.current.state === 'ready' && discord.current.discord.user?.name
-          ? `Sharing as @${discord.current.discord.user.name.replace(/^@/, '')}`
-          : 'Sharing what you play',
+        : $localDiscord.user?.username
+          ? `Sharing as @${$localDiscord.user.username.replace(/^@/, '')}`
+          : discord.current.state === 'ready' && discord.current.discord.user?.name
+            ? `Sharing as @${discord.current.discord.user.name.replace(/^@/, '')}`
+            : 'Sharing what you play',
   );
   const c = $derived($scrobbling.config);
   let modal = $state<'channels' | 'listenbrainz' | 'lastfm' | null>(null),
@@ -159,6 +163,26 @@
       max: 300,
       step: 10,
       unit: 's',
+    },
+  ];
+  const listenBrainzRows = [
+    {
+      key: 'listenBrainzScrobble' as const,
+      label: 'Scrobble tracks',
+      detail: 'Log plays to your ListenBrainz timeline',
+      aria: 'Toggle ListenBrainz scrobble tracks',
+    },
+    {
+      key: 'listenBrainzPrimary' as const,
+      label: 'Only scrobble primary artist',
+      detail: 'Use the first artist when a track credits multiple artists',
+      aria: 'Toggle ListenBrainz primary artist only',
+    },
+    {
+      key: 'listenBrainzNowPlaying' as const,
+      label: 'Now playing',
+      detail: 'Update ListenBrainz with what you are listening to',
+      aria: 'Toggle ListenBrainz now playing',
     },
   ];
   const scrobbleRows = [
@@ -263,6 +287,28 @@
                 />{/snippet}</AccountRow
             >
             <div class="border-t-[0.5px] border-divider"></div>
+            <AccountRow
+              title="YouTube Premium audio"
+              detail="I have Premium: stream the higher-quality ~256 kbps Opus instead of the standard 160 kbps"
+              onSelect={() =>
+                void run(() =>
+                  useDesktopPreferences
+                    .getState()
+                    .set({ youtubePremiumAudio: !$prefs.values.youtubePremiumAudio }),
+                )}
+              >{#snippet icon()}<Sparkles
+                  class="size-6 text-primary flex-none"
+                />{/snippet}{#snippet trailing()}<M3Switch
+                  label="Toggle YouTube Premium audio"
+                  checked={$prefs.values.youtubePremiumAudio}
+                  disabled={pending}
+                  onChange={(youtubePremiumAudio) =>
+                    void run(() =>
+                      useDesktopPreferences.getState().set({ youtubePremiumAudio }),
+                    )}
+                />{/snippet}</AccountRow
+            >
+            <div class="border-t-[0.5px] border-divider"></div>
             <button
               type="button"
               class="w-full py-3.5 text-center type-body font-medium text-primary hover:bg-quaternary transition-colors"
@@ -338,8 +384,10 @@
       <div class={settingsUi.group}>
         <AccountRow
           title="ListenBrainz"
-          detail={c?.listenBrainzConnected && c?.listenBrainzEnabled
-            ? 'Connected'
+          detail={c?.listenBrainzConnected
+            ? c.listenBrainzEnabled
+              ? 'Connected'
+              : 'Connected · scrobbling off'
             : 'Enter a token to enable'}
           onSelect={() => openModal('listenbrainz')}
           >{#snippet icon()}<Cloud
@@ -354,20 +402,21 @@
               }}
             />{/snippet}</AccountRow
         >
-        {#if c?.listenBrainzConnected && c.listenBrainzEnabled}<div class={separator}></div>
-          <AccountRow
-            title="Only scrobble primary artist"
-            detail="Use the first artist when a track credits multiple artists"
-            >{#snippet icon()}<AccountIcon
-                name="GraphicEqIcon"
-                class="size-6 text-primary flex-none"
-              />{/snippet}{#snippet trailing()}<M3Switch
-                label="Toggle ListenBrainz primary artist only"
-                checked={c.listenBrainzPrimary}
-                disabled={pending}
-                onChange={(value) => configure({ listenBrainzPrimary: value })}
-              />{/snippet}</AccountRow
-          >{/if}
+        {#if c?.listenBrainzConnected && c.listenBrainzEnabled}{#each listenBrainzRows as row}<div
+              class={separator}
+            ></div>
+            <AccountRow title={row.label} detail={row.detail}
+              >{#snippet icon()}<AccountIcon
+                  name="GraphicEqIcon"
+                  class="size-6 text-primary flex-none"
+                />{/snippet}{#snippet trailing()}<M3Switch
+                  label={row.aria}
+                  checked={!!c?.[row.key]}
+                  disabled={pending ||
+                    (row.key === 'listenBrainzNowPlaying' && !c?.listenBrainzScrobble)}
+                  onChange={(value) => configure({ [row.key]: value })}
+                />{/snippet}</AccountRow
+            >{/each}{/if}
         <div class={separator}></div>
         <AccountRow
           title="Last.fm"
@@ -408,7 +457,7 @@
       </div>
       <p class={note}>Scrobble your listens to Last.fm and ListenBrainz.</p>
     </div>
-    {#if c?.lastfmConnected && c.lastfmEnabled}<div>
+    {#if (c?.lastfmConnected && c.lastfmEnabled) || (c?.listenBrainzConnected && c.listenBrainzEnabled)}<div>
         <h2 class={heading}>SCROBBLE TIMING</h2>
         <div class={settingsUi.group}>
           {#each timing as row, index}{#if index}<div class={separator}></div>{/if}

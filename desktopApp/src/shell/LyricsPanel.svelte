@@ -23,6 +23,7 @@
   import { useLyricsTranslationStore } from '@/desktop/translatedLyrics';
   import { lyricPreview } from '@/desktop/playerLabels';
   import { readableStore } from '@/lib/reactivity.svelte';
+  import { useDocumentVisible } from '@/lib/documentVisibility.svelte';
 
   type AmLyricsElement = HTMLElement & {
     currentTime: number;
@@ -87,6 +88,7 @@
 
   const lyricsQuery = useLyrics();
   const fontReady = useLyricFont();
+  const docVisible = useDocumentVisible();
 
   let amElement = $state<AmLyricsElement | null>(null);
   let hostDiv = $state<HTMLDivElement | null>(null);
@@ -237,7 +239,8 @@
   $effect(() => {
     const audio = getAudio();
     const el = amElement;
-    if (!audio || !el || !ttml) return;
+    const visible = docVisible.current;
+    if (!visible || !audio || !el || !ttml) return;
 
     void deck;
     void videoId;
@@ -248,41 +251,73 @@
       let discontinuity = 0;
       let last = start;
       let frame = 0;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+
+      const clearLoop = () => {
+        if (frame) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+        }
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      };
 
       const tick = () => {
+        frame = 0;
         const now = performance.now();
         const sec = getPlayhead()?.sec ?? last;
         if (sec < last - 0.15 || sec > last + 1) discontinuity++;
         last = sec;
         const raw = clock.frame(now, Math.trunc(sec * 1000), now, discontinuity);
         el.currentTime = Math.max(0, raw - preferences().lyricsOffsetMs);
-        frame = requestAnimationFrame(tick);
+        timer = setTimeout(() => {
+          timer = null;
+          frame = requestAnimationFrame(tick);
+        }, 32);
       };
 
       frame = requestAnimationFrame(tick);
-      return () => cancelAnimationFrame(frame);
+      return clearLoop;
     }
 
     const clock = new LyricClock(audio.currentTime * 1000);
     let discontinuity = 0;
     let frame = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearLoop = () => {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
 
     const tick = () => {
+      frame = 0;
       const now = performance.now();
       const raw = clock.frame(now, Math.trunc(audio.currentTime * 1000), now, discontinuity);
       el.currentTime = Math.max(0, raw - preferences().lyricsOffsetMs);
-      frame = requestAnimationFrame(tick);
+      timer = setTimeout(() => {
+        timer = null;
+        frame = requestAnimationFrame(tick);
+      }, 32);
     };
 
     const hold = () => {
-      cancelAnimationFrame(frame);
+      clearLoop();
       const ms = audio.currentTime * 1000;
       clock.hold(ms, performance.now());
       el.currentTime = Math.max(0, ms - preferences().lyricsOffsetMs);
     };
 
     const resume = () => {
-      cancelAnimationFrame(frame);
+      clearLoop();
       clock.restart();
       frame = requestAnimationFrame(tick);
     };
@@ -301,7 +336,7 @@
     else resume();
 
     return () => {
-      cancelAnimationFrame(frame);
+      clearLoop();
       audio.removeEventListener('seeking', onSeeking);
       audio.removeEventListener('seeked', onSeeking);
       audio.removeEventListener('pause', hold);

@@ -63,6 +63,7 @@ export function createOutputEffects(ctx: AudioContext, destination: AudioNode) {
     release: 0.1,
   });
   merge.connect(limiter).connect(destination);
+  let bypassed = false;
   const update = () => {
     const p = preferences(),
       now = ctx.currentTime;
@@ -84,6 +85,18 @@ export function createOutputEffects(ctx: AudioContext, destination: AudioNode) {
     rl.gain.setTargetAtTime((spatial ? -0.15 : 0) * left, now, 0.025);
     rr.gain.setTargetAtTime((spatial ? 1.15 : 1) * right, now, 0.025);
     lr.gain.setTargetAtTime((spatial ? -0.15 : 0) * right, now, 0.025);
+    const shouldBypass = !p.equalizerEnabled && !spatial;
+    if (shouldBypass && !bypassed) {
+      input.disconnect();
+      limiter.disconnect();
+      input.connect(destination);
+      bypassed = true;
+    } else if (!shouldBypass && bypassed) {
+      input.disconnect();
+      input.connect(preamp);
+      limiter.connect(destination);
+      bypassed = false;
+    }
   };
   update();
   refreshers.add(update);

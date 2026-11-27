@@ -11,7 +11,15 @@ import Essentia from 'essentia.js/dist/essentia.js-core.es.js';
 import { fitGrid, normalizeTempo, findDownbeat } from './beatgrid';
 import { energyCurve, detectIntroOutro } from './energy';
 import { toCamelot } from './camelot';
-import { configureModelThreads, trackBeats, vocalCurve, VOCAL_FPS, type ModelGrid } from './models';
+import {
+  configureModelThreads,
+  releaseBeatSession,
+  releaseVocalSession,
+  trackBeats,
+  vocalCurve,
+  VOCAL_FPS,
+  type ModelGrid,
+} from './models';
 import type { BeatSide, LocalGrid, VocalWindow } from './types';
 import { buildMixWaveform, type MixWaveform } from './waveform';
 
@@ -101,6 +109,7 @@ self.onmessage = async (ev: MessageEvent<AnalyzeRequest>) => {
       });
     }
     if (result.tailBeats) result.tailGrid = localGrid(result.tailBeats);
+    await releaseBeatSession?.();
 
     const vocalWindowCount = vocalWindows.length;
     for (let index = 0; vocalWindows.length; index++) {
@@ -110,6 +119,7 @@ self.onmessage = async (ev: MessageEvent<AnalyzeRequest>) => {
       if (curve)
         result.vocals.push({ startSec: w.offsetSec, fps: VOCAL_FPS, curve: Array.from(curve) });
     }
+    await releaseVocalSession?.();
     postMessage({ type: 'result', fileKey, result } satisfies AnalyzeResponse);
   } catch (e) {
     postMessage({ type: 'error', fileKey, message: String(e) } satisfies AnalyzeResponse);
@@ -117,6 +127,7 @@ self.onmessage = async (ev: MessageEvent<AnalyzeRequest>) => {
     samples = null;
     beatWindows.length = 0;
     vocalWindows.length = 0;
+    await Promise.allSettled([releaseBeatSession?.(), releaseVocalSession?.()]);
   }
 };
 

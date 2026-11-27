@@ -4,6 +4,7 @@ import { metered, useReducedMotion, useSpotifySettings } from '@/data/spotify/ca
 import { searchSpotifyCanvas } from '@/data/spotify/api';
 import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
 import { useDesktopPreferences, usePlatformStatus } from '@/desktop/preferences';
+import { useWindowMemory } from '@/lib/memoryManager';
 import { canvasForTrack, canvasForAlbum, cleanTitle, type CanvasArtwork } from './repository';
 
 export type { CanvasArtwork, CanvasSource } from './types';
@@ -12,11 +13,13 @@ export type { CanvasArtwork, CanvasSource } from './types';
 export function useMotionAllowed() {
   const prefs = observe(useDesktopPreferences),
     platform = observe(usePlatformStatus),
+    windowMemory = observe(useWindowMemory),
     still = useReducedMotion();
   return computed(() => {
     platform.current;
     const p = prefs.current.values;
     return (
+      !windowMemory.current.imagesSuspended &&
       p.animatedCoverArt &&
       !p.reduceAnimation &&
       !still.current &&
@@ -25,7 +28,7 @@ export function useMotionAllowed() {
   });
 }
 
-const QUERY = { staleTime: Infinity, gcTime: 30 * 60_000, retry: false } as const;
+const QUERY = { staleTime: Infinity, gcTime: 5 * 60_000, retry: false } as const;
 
 interface TrackIdentity {
   title: () => string;

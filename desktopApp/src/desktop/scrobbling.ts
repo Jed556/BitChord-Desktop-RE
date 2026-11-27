@@ -13,6 +13,8 @@ export interface ScrobbleState {
   lastfmLove: boolean;
   listenBrainzEnabled: boolean;
   listenBrainzConnected: boolean;
+  listenBrainzScrobble: boolean;
+  listenBrainzNowPlaying: boolean;
   listenBrainzPrimary: boolean;
   minDuration: number;
   delayPercent: number;

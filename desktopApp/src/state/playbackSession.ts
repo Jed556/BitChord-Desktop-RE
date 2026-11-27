@@ -259,10 +259,13 @@ export function readLocalPlaybackSession(): SavedPlaybackSession | null {
   }
 }
 
-export function writeLocalPlaybackSession(session: SavedPlaybackSession): void {
+export function writeLocalPlaybackSession(
+  session: SavedPlaybackSession,
+  serialized = JSON.stringify(session),
+): void {
   try {
     if (typeof localStorage === 'undefined') return;
-    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    localStorage.setItem(SESSION_KEY, serialized);
   } catch {
     // Ignore storage quota / privacy mode errors so playback never breaks.
   }

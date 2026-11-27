@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   probe: vi.fn(async () => null),
   rememberPlaybackStream: vi.fn(),
   playbackStreams: new Map(),
+  playerUnload: vi.fn(async () => {}),
+  playerDestroy: vi.fn(async () => {}),
 }));
 vi.mock('@/desktop/sources', () => mocks);
 vi.mock('@/desktop/api', () => ({ mediaUrl: async (url: string) => url, invoke: mocks.probe }));
@@ -37,7 +39,12 @@ vi.mock('shaka-player/dist/shaka-player.compiled', () => ({
         this.audio = audio;
       }
       addEventListener() {}
-      async unload() {}
+      async unload() {
+        return mocks.playerUnload();
+      }
+      async destroy() {
+        return mocks.playerDestroy();
+      }
       async load() {
         Object.defineProperty(this.audio, 'readyState', { configurable: true, value: 3 });
       }
@@ -51,6 +58,10 @@ vi.mock('shaka-player/dist/shaka-player.compiled', () => ({
   },
 }));
 import { SupersededError, YouTubeEngine } from '@/playback/youtube/engine';
+import { getSignedInnertube } from '@/playback/youtube/innertube';
+import { useDesktopPreferences } from '@/desktop/preferences';
+import { ytAuthQueryKey } from '@/extension/useYtAuth';
+import { queryClient } from '@/lib/queryClient';
 
 const track = { videoId: 'song', title: 'Song', artists: [], durationSec: 180 } as unknown as Track;
 const stream = {
@@ -69,6 +80,8 @@ const stream = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.playerUnload.mockClear();
+  mocks.playerDestroy.mockClear();
   mocks.resolvePlaybackAudio.mockReset().mockResolvedValue(null);
   mocks.resolveExternal.mockReset().mockResolvedValue(null);
   vi.stubGlobal('HTMLMediaElement', { HAVE_FUTURE_DATA: 3 });
@@ -188,3 +201,66 @@ it('cancels a replacement waiting for metadata as soon as its deck is stopped', 
   element.dispatchEvent(new Event('loadedmetadata'));
   expect(element.play).not.toHaveBeenCalled();
 });
+
+it('destroys the idle Shaka instance when stopping or switching to a non-manifest external stream', async () => {
+  const element = audio();
+  element.load = vi.fn(() => {
+    if (element.src) {
+      Object.defineProperty(element, 'readyState', { configurable: true, value: 3 });
+      Object.defineProperty(element, 'duration', { configurable: true, value: 180 });
+      queueMicrotask(() => element.dispatchEvent(new Event('loadedmetadata')));
+    }
+  });
+  const engine = new YouTubeEngine(element);
+  await engine.load('song', { hint: track });
+  expect(mocks.playerDestroy).not.toHaveBeenCalled();
+
+  await engine.load('song', { hint: track, stream, autoplay: false });
+  expect(mocks.playerDestroy).toHaveBeenCalledTimes(1);
+
+  await engine.load('song', { hint: track });
+  await engine.stop();
+  expect(mocks.playerDestroy).toHaveBeenCalledTimes(2);
+  expect(element.preload).toBe('none');
+});
+
+it.runIf(import.meta.env.VITE_DESKTOP === '1')(
+  'uses signed InnerTube first when youtubePremiumAudio is enabled and signed in',
+  async () => {
+    const signedClient = { signedClient: true };
+    vi.mocked(getSignedInnertube).mockResolvedValueOnce(signedClient as never);
+    useDesktopPreferences.setState((prev) => ({
+      ...prev,
+      values: {
+        ...prev.values,
+        youtubePremiumAudio: true,
+        wifiQuality: 'HIGH',
+      },
+    }));
+    queryClient.setQueryData(ytAuthQueryKey, {
+      browserSignedIn: true,
+      connected: true,
+      signedIn: true,
+      accounts: [],
+      active: { id: 'ch1', name: 'User', handle: null, avatarUrl: null, brand: false, authUser: '0' },
+      problem: null,
+    });
+    const element = audio();
+    const engine = new YouTubeEngine(element);
+    try {
+      await engine.load('song', { hint: track });
+      expect(getSignedInnertube).toHaveBeenCalledOnce();
+      expect(mocks.resolvePlayer).toHaveBeenCalledWith(signedClient, 'song', expect.any(Set), true);
+      await engine.stop();
+    } finally {
+      useDesktopPreferences.setState((prev) => ({
+        ...prev,
+        values: {
+          ...prev.values,
+          youtubePremiumAudio: false,
+        },
+      }));
+      queryClient.removeQueries({ queryKey: ytAuthQueryKey });
+    }
+  },
+);

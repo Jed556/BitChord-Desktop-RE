@@ -1,5 +1,6 @@
 <script lang="ts">
   import { usePlayer } from '@/state/player';
+  import { useDocumentVisible } from '@/lib/documentVisibility.svelte';
   import { readableStore } from '@/lib/reactivity.svelte';
   import { playbackQualityBadge } from './playerLabels';
   import { isUpgradeRequested, racingLossless, useSources } from './sources';
@@ -13,6 +14,7 @@
   const sourcesStore = readableStore(useSources);
   const preferencesStore = readableStore(useDesktopPreferences);
   const racingStore = readableStore(racingLossless);
+  const docVisible = useDocumentVisible();
 
   const switching = $derived($playerStore.switchingVersion);
   const isSwitchingToVideo = $derived(Boolean(switching?.musicVideo));
@@ -84,10 +86,16 @@
         <span>{badge.text}</span>
       </span>
       {#if isShimmer}
-        <span class="desktop-quality-glare" aria-hidden="true">
-          <span class="desktop-quality-content">
-            <Quality name={iconName} />
-            <span>{badge.text}</span>
+        <span
+          class="desktop-quality-glare"
+          data-paused={!docVisible.current || undefined}
+          aria-hidden="true"
+        >
+          <span class="desktop-quality-glare-window">
+            <span class="desktop-quality-glare-inner desktop-quality-content">
+              <Quality name={iconName} />
+              <span>{badge.text}</span>
+            </span>
           </span>
         </span>
       {/if}
@@ -103,10 +111,16 @@
         <span>{badge.text}</span>
       </span>
       {#if isShimmer}
-        <span class="desktop-quality-glare" aria-hidden="true">
-          <span class="desktop-quality-content">
-            <Quality name={iconName} />
-            <span>{badge.text}</span>
+        <span
+          class="desktop-quality-glare"
+          data-paused={!docVisible.current || undefined}
+          aria-hidden="true"
+        >
+          <span class="desktop-quality-glare-window">
+            <span class="desktop-quality-glare-inner desktop-quality-content">
+              <Quality name={iconName} />
+              <span>{badge.text}</span>
+            </span>
           </span>
         </span>
       {/if}

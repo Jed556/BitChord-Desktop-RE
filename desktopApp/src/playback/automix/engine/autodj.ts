@@ -110,6 +110,8 @@ export interface AutomixHost {
   hold(on: boolean): void;
   /** BitChord v1.10: optional artwork-dissolve lifecycle hook driven by the mix clock. */
   onVisualEvent?: (event: AutoMixVisualHostEvent) => void;
+  /** Optional predicate gating 1 Hz startsInSec countdown broadcasts to when stats/overview are visible. */
+  shouldPublishCountdown?: () => boolean;
 }
 
 export interface AutoDJSnapshot {
@@ -213,6 +215,7 @@ export class AutoDJ {
   private transitionDetail: AutoDJSnapshot['transitionDetail'] = null;
   private mobilePreview: MobilePlan | null = null;
   private beatSec: number | null = null;
+  private lastPushKey = '';
 
   constructor(
     private host: AutomixHost,
@@ -392,7 +395,15 @@ export class AutoDJ {
     }
     this.cancel();
     this.state = 'idle';
-    this.push();
+    this.lastPushKey = '';
+    this.syncProtectedKeys();
+    this.push(true);
+  }
+
+  private syncProtectedKeys(): void {
+    analyzer.setProtectedKeys?.(
+      this.state === 'idle' ? [] : [this.currentKey, this.nextKey],
+    );
   }
 
   private clearHandoffTimer(): void {
@@ -471,6 +482,7 @@ export class AutoDJ {
     this.nextKey = null;
     this.nextLoadedKey = null;
     this.candidates = [];
+    this.syncProtectedKeys();
 
     if (this.state === 'scheduled') this.state = 'playing';
     this.host.onVisualEvent?.({ kind: 'cancel' });
@@ -559,6 +571,7 @@ export class AutoDJ {
         this.loopPreparing = null;
         this.transitionDetail = null;
         this.mobilePreview = null;
+        this.syncProtectedKeys();
       }
       front.anchor();
 
@@ -574,6 +587,7 @@ export class AutoDJ {
         this.loopPreparing = null;
         this.loopStatus = null;
         this.mobilePreview = null;
+        this.syncProtectedKeys();
         const guard = mobileStyle ? matchContentGuard(playingGuard) : null;
         if (guard) {
           this.bothAnalyzed = false;
@@ -594,6 +608,7 @@ export class AutoDJ {
         this.transitionDetail = null;
         this.mobilePreview = null;
         this.loadToken++;
+        this.syncProtectedKeys();
       }
       const pairGuard = mobileStyle
         ? matchContentGuard(playingGuard, guardInput(queued, 0, analyzer.get(queued.videoId)))
@@ -658,6 +673,9 @@ export class AutoDJ {
     const now = this.host.ctx.currentTime;
     const pos = front.expectedTrackTime ?? 0;
     if (useAutomixSettings.getState().mixingStyle === 'mobile') {
+      if (this.loopPlan) {
+        this.unloadLoopDecks();
+      }
       this.loopPlan = null;
       this.loopPreparing = null;
       this.loopStatus = null;
@@ -691,6 +709,7 @@ export class AutoDJ {
       return t0 === null ? 0 : Math.max(0, t0 - now);
     }
     if (this.loopPlan) {
+      this.unloadLoopDecks();
       this.loopPlan = null; // the playhead went past it
       this.loopStatus = null;
     }
@@ -821,6 +840,7 @@ export class AutoDJ {
       lyrics: { out: 'waiting', in: 'waiting' },
     };
     this.loopStatus = status;
+    let loadedDecks = false;
     const stillWanted = () =>
       this.state === 'playing' &&
       useAutomixSettings.getState().mixingStyle === 'loops' &&
@@ -908,6 +928,7 @@ export class AutoDJ {
         return;
       }
       const [outDeck, inDeck] = this.loopDecks;
+      loadedDecks = true;
       await outDeck.loadRegion(cur.fileKey, outBuffer);
       if (!stillWanted()) return;
       await inDeck.loadRegion(next.fileKey, inBuffer);
@@ -919,6 +940,7 @@ export class AutoDJ {
       refuse('Loop audio or renderer could not be prepared');
       console.warn('automix: loop mix not prepared', error);
     } finally {
+      if (loadedDecks && !this.loopPlan) this.unloadLoopDecks();
       if (this.loopStatus === status && !this.loopPlan) this.loopPreparing = null;
     }
   }
@@ -928,6 +950,7 @@ export class AutoDJ {
     const plan = this.loopPlan!;
     const queued = this.host.next();
     if (!this.loopDecks || queued?.videoId !== plan.in.key || cur.fileKey !== plan.out.key) {
+      this.unloadLoopDecks();
       this.loopPlan = null;
       return;
     }
@@ -937,6 +960,7 @@ export class AutoDJ {
     const now = this.host.ctx.currentTime;
     const t0 = from.timeline.ctxTimeAt(plan.out.loop[0], now);
     if (t0 === null || t0 - now < 1) {
+      this.unloadLoopDecks();
       this.loopPlan = null;
       return;
     }
@@ -991,9 +1015,12 @@ export class AutoDJ {
   private completeTransition(): void {
     this.clearHandoffTimer();
     this.visualStarted = false;
+    const outgoingKey = this.currentKey;
     const blend = this.blend;
-    if (blend && this.loopTimes && this.loopDecks) {
+    if (this.loopDecks) {
       this.unloadLoopDecks();
+    }
+    if (blend && this.loopTimes && this.loopDecks) {
       this.loopTimes = null;
       this.host.hold(false);
     }
@@ -1016,6 +1043,7 @@ export class AutoDJ {
       }
       blend.from.cancel();
       blend.to.unfollow();
+      blend.to.bypassFilters?.();
       // the incoming deck keeps its rate glide (posted up to ~24 s ahead); it
       // releases itself once that is played out
       this.settling = blend.to;
@@ -1027,6 +1055,9 @@ export class AutoDJ {
     if (this.nextKey) this.history.unshift(this.nextKey);
     this.history.length = Math.min(this.history.length, 50);
     this.currentKey = this.nextKey;
+    if (outgoingKey && outgoingKey !== this.currentKey) {
+      analyzer.dropAudioBytes?.(outgoingKey);
+    }
     this.nextKey = null;
     this.nextLoadedKey = null;
     this.plan = null;
@@ -1035,10 +1066,53 @@ export class AutoDJ {
     this.candidates = [];
 
     this.state = 'playing';
+    this.syncProtectedKeys();
   }
 
-  private push(): void {
-    this.onUpdate(this.snapshot);
+  /** Forces an immediate snapshot push (e.g. when NerdStats or Overview opens). */
+  pushNow(): void {
+    this.push(true);
+  }
+
+  private snapshotKey(snap: AutoDJSnapshot): string {
+    const publishCountdown = this.host.shouldPublishCountdown?.() === true;
+    const countdown = publishCountdown
+      ? snap.startsInSec === null
+        ? null
+        : Math.round(snap.startsInSec)
+      : null;
+    const blending = snap.startsInSec !== null && snap.startsInSec <= 0;
+    return [
+      snap.state,
+      snap.currentKey ?? '',
+      snap.nextKey ?? '',
+      snap.nextLoaded ? '1' : '0',
+      snap.window ? `${snap.window.videoId}:${snap.window.startSec}:${snap.window.endSec}` : '',
+      snap.plan ? `${snap.plan.t0}:${snap.plan.durationSec}:${snap.plan.style}:${snap.plan.reason ?? ''}` : '',
+      snap.transitionDuration ?? '',
+      snap.beatSec ?? '',
+      snap.loopStage ?? '',
+      blending ? '1' : '0',
+      countdown ?? '',
+      snap.loopStatus
+        ? `${snap.loopStatus.phase}:${snap.loopStatus.reason ?? ''}:${snap.loopStatus.lyrics.out}:${snap.loopStatus.lyrics.in}`
+        : '',
+      snap.transitionDetail
+        ? `${snap.transitionDetail.style}:${snap.transitionDetail.blocked ? '1' : '0'}:${snap.transitionDetail.reason ?? ''}`
+        : '',
+      snap.overview
+        ? `${snap.overview.outgoing.analyzing ? '1' : '0'}:${snap.overview.incoming.analyzing ? '1' : '0'}:${snap.overview.outgoing.bpm ?? ''}:${snap.overview.incoming.bpm ?? ''}`
+        : '',
+      snap.loop ? `${snap.loop.totalBars}:${snap.loop.fold}` : '',
+    ].join('|');
+  }
+
+  private push(force = false): void {
+    const snap = this.snapshot;
+    const key = this.snapshotKey(snap);
+    if (!force && key === this.lastPushKey) return;
+    this.lastPushKey = key;
+    this.onUpdate(snap);
   }
 }
 

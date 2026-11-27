@@ -1,6 +1,7 @@
 import { requestAnalysis } from './workerRequest';
 import { requestedThreads, useAnalysisSettings } from '../performance';
 import { useAutomixSettings, type BeatModel } from '../settings';
+import { registerBackgroundTrimmer } from '@/lib/memoryManager';
 // Adapted from AutoMix's src/lib/analysis/analyzer.ts (https://github.com/heydavidf/automix),
 // Copyright (C) 2026 David Finnegan. AGPL-3.0-only: see ../LICENSE and ../NOTICE.md.
 // BitChord: the audio comes from YouTube (fetchTrackAudio) instead of a local
@@ -19,10 +20,10 @@ export type AnalysisStatus = 'pending' | 'analyzing' | 'done' | 'error';
 /** A failed analysis is asked for again after this long. */
 const RETRY_FAILED_MS = 60_000;
 /** BitChord: compressed audio kept for the loop mix to decode from (current, next, a few around). */
-const KEEP_BYTES_FOR = 6;
-const MAX_AUDIO_BYTES = 32 * 1024 * 1024;
-const MAX_RESULTS = 64;
-const WORKER_IDLE_MS = 10_000;
+const KEEP_BYTES_FOR = 3;
+const MAX_AUDIO_BYTES = 24 * 1024 * 1024;
+const MAX_RESULTS = 16;
+const WORKER_IDLE_MS = 3_000;
 
 /**
  * Sequential analysis queue: fetch -> decode at 44.1k -> mono downmix ->
@@ -35,7 +36,9 @@ class Analyzer {
   private activeRequest: AbortController | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly downloads = new Set<AbortController>();
+  private readonly protectedKeys = new Set<string>();
   constructor() {
+    registerBackgroundTrimmer(() => this.pruneForBackground());
     useAutomixSettings.subscribe((state, previous) => {
       if (state.beatModel !== previous.beatModel) {
         this.release();
@@ -74,6 +77,51 @@ class Analyzer {
     KEEP_BYTES_FOR,
     MAX_AUDIO_BYTES,
   );
+
+  /** Marks active playback keys to retain during background memory trims. */
+  setProtectedKeys(keys: Iterable<string | null | undefined>): void {
+    this.protectedKeys.clear();
+    for (const key of keys) {
+      if (key) this.protectedKeys.add(key);
+    }
+  }
+
+  /** Drops retained compressed bytes for a finished track. */
+  dropAudioBytes(videoId: string | null | undefined): void {
+    if (videoId) this.bytes.delete(videoId);
+  }
+
+  /** Evicts idle compressed audio and stale analysis results while minimized/backgrounded. */
+  pruneForBackground(keepIds: Iterable<string> = this.protectedKeys): void {
+    const keep = new Set(keepIds);
+    if (useAutomixSettings.getState().mixingStyle !== 'loops') {
+      this.bytes.clear();
+    } else {
+      this.bytes.retain(keep);
+    }
+    if (keep.size > 0) {
+      for (const [id, state] of this.status) {
+        if (state === 'pending' || state === 'analyzing' || keep.has(id)) continue;
+        this.status.delete(id);
+        this.results.delete(id);
+        this.phases.delete(id);
+        this.failedAt.delete(id);
+      }
+      return;
+    }
+    const settledIds: string[] = [];
+    for (const [id, state] of this.status) {
+      if (state !== 'pending' && state !== 'analyzing') settledIds.push(id);
+    }
+    const dropCount = Math.max(0, settledIds.length - 8);
+    for (let i = 0; i < dropCount; i++) {
+      const id = settledIds[i]!;
+      this.status.delete(id);
+      this.results.delete(id);
+      this.phases.delete(id);
+      this.failedAt.delete(id);
+    }
+  }
 
   /** Disabling AutoMix cancels analysis, but leaves completed results available for a restart. */
   release(): void {
@@ -314,6 +362,9 @@ class Analyzer {
     this.phase(videoId, 'decoding audio');
     const { samples, sampleRate, durationSec, beatWindows, vocalWindows, structuralPcm } =
       await prepareAnalysisAudio(arrayBuffer, signal, import.meta.env.VITE_DESKTOP === '1');
+    if (useAutomixSettings.getState().mixingStyle !== 'loops') {
+      this.bytes.delete(videoId);
+    }
     let structure: TrackStructure | undefined;
     if (structuralPcm) {
       this.phase(videoId, 'analysing song structure');

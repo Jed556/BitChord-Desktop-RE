@@ -40,6 +40,7 @@ pub fn dispatch(app: &AppHandle, event: &str) {
 
 pub fn show_main_window(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        crate::memory::set_window_low_memory(&w, false);
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();

@@ -14,8 +14,10 @@
   let canvasEl = $state<HTMLCanvasElement>();
   let fallback = $state(false);
   let generation = $state(0);
+  let baseColor = $state('rgb(52 52 56)');
+  let webglRetries = 0;
 
-  const FRAME_MS = 1000 / 30;
+  const FRAME_MS = 1000 / 20;
   const FADE_MS = 1200;
   const FALLBACK: Rgb[] = Array.from({ length: GRID * GRID }, () => [52, 52, 56]);
 
@@ -85,13 +87,13 @@ void main() {
     weight += w;
   }
   vec3 color = pow(sum / weight, vec3(1.0 / 2.2));
-  color += (hash(gl_FragCoord.xy) + hash(gl_FragCoord.yx + 17.0) - 1.0) / 255.0;
+  color += (hash(gl_FragCoord.xy) + hash(gl_FragCoord.yx + 17.0) - 1.0) * 0.5 / 255.0;
   gl_FragColor = vec4(color, 1.0);
 }`;
 
   function webglRenderer(canvas: HTMLCanvasElement): Renderer | null {
     const gl = canvas.getContext('webgl', {
-      alpha: false,
+      alpha: true,
       antialias: false,
       depth: false,
       powerPreference: 'low-power',
@@ -142,8 +144,13 @@ void main() {
 
     return {
       draw(cells, seconds) {
-        const w = canvas.clientWidth || 100;
-        const h = canvas.clientHeight || 100;
+        const cw =
+          canvas.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 0) || 480;
+        const ch =
+          canvas.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 0) || 270;
+        const scale = Math.min(1, 480 / Math.max(cw, ch));
+        const w = Math.max(32, Math.round(cw * scale));
+        const h = Math.max(32, Math.round(ch * scale));
         if (canvas.width !== w) canvas.width = w;
         if (canvas.height !== h) canvas.height = h;
         gl.viewport(0, 0, w, h);
@@ -168,6 +175,9 @@ void main() {
       dispose() {
         gl.deleteBuffer(quad);
         gl.deleteProgram(program);
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        canvas.width = 0;
+        canvas.height = 0;
       },
     };
   }
@@ -182,6 +192,8 @@ void main() {
     canvas.height = SMALL_HEIGHT;
     return {
       draw(cells, seconds) {
+        if (canvas.width !== SMALL_WIDTH) canvas.width = SMALL_WIDTH;
+        if (canvas.height !== SMALL_HEIGHT) canvas.height = SMALL_HEIGHT;
         context.fillStyle = css(average(cells), 1);
         context.fillRect(0, 0, SMALL_WIDTH, SMALL_HEIGHT);
         const side = Math.max(SMALL_WIDTH, SMALL_HEIGHT);
@@ -197,7 +209,10 @@ void main() {
           context.fillRect(0, 0, SMALL_WIDTH, SMALL_HEIGHT);
         });
       },
-      dispose() {},
+      dispose() {
+        canvas.width = 0;
+        canvas.height = 0;
+      },
     };
   }
 
@@ -206,6 +221,9 @@ void main() {
     to: FALLBACK,
     fadeStart: -Infinity,
     seconds: 0,
+    moving: false,
+    frozen: false,
+    forceDraw: false,
     wake: () => {},
   };
 
@@ -221,7 +239,10 @@ void main() {
             ? cells
             : mix(meshState.from, meshState.to, Math.min(1, (now - meshState.fadeStart) / FADE_MS));
         meshState.to = cells;
+        const avg = average(cells);
+        baseColor = `rgb(${avg[0] | 0} ${avg[1] | 0} ${avg[2] | 0})`;
         meshState.fadeStart = now;
+        meshState.forceDraw = true;
         meshState.wake();
       })
       .catch(() => {});
@@ -236,45 +257,103 @@ void main() {
   const animate = $derived(playing && !still);
 
   $effect(() => {
+    if (!visible.current) {
+      webglRetries = 0;
+      fallback = false;
+    }
+  });
+
+  $effect(() => {
+    meshState.moving = animate;
+    meshState.frozen = still;
+    meshState.forceDraw = true;
+    meshState.wake();
+  });
+
+  $effect(() => {
+    if (!visible.current) return;
     const el = canvasEl;
     if (!el) return;
-    if (!visible.current) return;
-    const moving = animate;
-    const frozen = still;
-    const renderer =
-      fallback || p.playerTheme === 'legacy' ? canvasRenderer(el) : webglRenderer(el);
+    const useCanvas = fallback || p.playerTheme === 'legacy';
+    const renderer = useCanvas ? canvasRenderer(el) : webglRenderer(el);
     if (!renderer) {
-      if (!fallback) fallback = true;
+      if (!useCanvas) {
+        if (webglRetries < 2) {
+          webglRetries++;
+          const retryFrame = requestAnimationFrame(() => {
+            generation++;
+          });
+          return () => cancelAnimationFrame(retryFrame);
+        }
+        fallback = true;
+      }
       return;
     }
+    if (!useCanvas) webglRetries = 0;
 
     let frame = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     let last = performance.now();
     let drawn = -Infinity;
 
-    const tick = (now: number) => {
-      frame = 0;
-      if (moving) meshState.seconds += Math.min(now - last, 100) / 1000;
-      last = now;
-      const fade = frozen ? 1 : Math.min(1, (now - meshState.fadeStart) / FADE_MS);
-      if (now - drawn >= FRAME_MS - 1) {
+    const clearScheduled = () => {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const drawFrame = (now: number, force = false) => {
+      const fade = meshState.frozen ? 1 : Math.min(1, (now - meshState.fadeStart) / FADE_MS);
+      if (force || now - drawn >= FRAME_MS - 4) {
         drawn = now;
         renderer.draw(
           fade < 1 ? mix(meshState.from, meshState.to, 1 - (1 - fade) ** 3) : meshState.to,
           meshState.seconds,
         );
       }
-      if (moving || fade < 1) frame = requestAnimationFrame(tick);
+      return fade;
+    };
+
+    const scheduleNext = (immediate = false) => {
+      if (immediate) {
+        clearScheduled();
+        frame = requestAnimationFrame(tick);
+        return;
+      }
+      if (frame || timer !== null) return;
+      const delay = Math.max(1, Math.round(FRAME_MS - (performance.now() - drawn)));
+      timer = setTimeout(() => {
+        timer = null;
+        if (!frame) frame = requestAnimationFrame(tick);
+      }, delay);
+    };
+
+    const tick = (now: number) => {
+      frame = 0;
+      if (meshState.moving) meshState.seconds += Math.min(now - last, 100) / 1000;
+      last = now;
+      const force = meshState.forceDraw;
+      meshState.forceDraw = false;
+      const fade = drawFrame(now, force);
+      if (meshState.moving || fade < 1) scheduleNext(false);
     };
 
     meshState.wake = () => {
       if (!frame) {
         last = performance.now();
-        frame = requestAnimationFrame(tick);
+        scheduleNext(true);
       }
     };
 
-    const resized = new ResizeObserver(() => meshState.wake());
+    const resized = new ResizeObserver(() => {
+      meshState.forceDraw = true;
+      meshState.wake();
+    });
     resized.observe(el);
 
     const lost = (e: Event) => {
@@ -282,10 +361,11 @@ void main() {
       generation++;
     };
     el.addEventListener('webglcontextlost', lost);
-    meshState.wake();
+    const initialFade = drawFrame(performance.now(), true);
+    if (meshState.moving || initialFade < 1) meshState.wake();
 
     return () => {
-      cancelAnimationFrame(frame);
+      clearScheduled();
       resized.disconnect();
       el.removeEventListener('webglcontextlost', lost);
       renderer.dispose();
@@ -296,10 +376,13 @@ void main() {
 
 <div
   class="absolute inset-0 -z-1 overflow-hidden bg-[#343438] data-fallback:after:absolute data-fallback:after:inset-0 data-fallback:after:bg-grain data-fallback:after:opacity-6"
+  style:background-color={baseColor}
   aria-hidden="true"
   data-fallback={fallback || undefined}
 >
-  {#key `${generation}-${fallback}`}
-    <canvas bind:this={canvasEl} class="absolute inset-0 size-full"></canvas>
-  {/key}
+  {#if visible.current}
+    {#key `${generation}-${fallback}-${p.playerTheme === 'legacy'}`}
+      <canvas bind:this={canvasEl} class="absolute inset-0 size-full"></canvas>
+    {/key}
+  {/if}
 </div>

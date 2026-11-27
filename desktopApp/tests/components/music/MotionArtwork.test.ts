@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import { state } from '@/lib/reactivity.svelte';
+import { useWindowMemory } from '@/lib/memoryManager';
 import MotionArtwork from '@/components/music/MotionArtwork.svelte';
 
 let app: ReturnType<typeof mount>;
@@ -10,6 +11,7 @@ afterEach(async () => {
   if (app) await unmount(app);
   target?.remove();
   hidden = false;
+  useWindowMemory.setState({ hidden: false, imagesSuspended: false });
 });
 
 it('pauses hidden artwork and resumes its existing clip without reloading or resetting it', () => {
@@ -106,4 +108,32 @@ it('keeps a ready looping clip loaded when metadata refreshes with the same URLs
   flushSync();
   expect(video.dataset.ready).toBeUndefined();
   expect(video.src).toBe(motion.current.url);
+});
+
+it('unloads video source when window memory is suspended in tray and reloads on restore', () => {
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+  target = document.createElement('div');
+  document.body.append(target);
+  app = mount(MotionArtwork, {
+    target,
+    props: {
+      motion: { url: 'https://example.com/loop.mp4' },
+      playing: true,
+    },
+  });
+  flushSync();
+  const video = target.querySelector('video')!;
+  expect(video.src).toBe('https://example.com/loop.mp4');
+
+  load.mockClear();
+  useWindowMemory.setState({ hidden: true, imagesSuspended: true });
+  flushSync();
+  expect(video.getAttribute('src')).toBeNull();
+  expect(load).toHaveBeenCalledOnce();
+
+  useWindowMemory.setState({ hidden: false, imagesSuspended: false });
+  flushSync();
+  expect(video.src).toBe('https://example.com/loop.mp4');
 });

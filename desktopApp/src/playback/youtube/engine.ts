@@ -1,4 +1,4 @@
-import { currentQuality, qualityMaxKbps } from '@/desktop/preferences';
+import { currentQuality, preferences, qualityMaxKbps } from '@/desktop/preferences';
 import type { Track } from '@/data/music/types';
 import { isSevereMismatch } from '@/data/match/trackMatcher';
 import type { ExternalStream } from '@/desktop/sources';
@@ -154,10 +154,10 @@ export class YouTubeEngine {
       // the body built at 0.4s). With no Shaka-level retries, the failure
       // callback restarts streaming instead, which builds a fresh request.
       streaming: {
-        bufferingGoal: 120,
+        bufferingGoal: 20,
         rebufferingGoal: 0.01,
         // Keep forward resilience, but release older segments; seeking refetches them.
-        bufferBehind: 60,
+        bufferBehind: 10,
         retryParameters: {
           maxAttempts: 1,
           baseDelay: 1000,
@@ -178,6 +178,16 @@ export class YouTubeEngine {
     );
     this.player = player;
     return player;
+  }
+
+  private async destroyPlayer(): Promise<void> {
+    const current = this.player;
+    this.player = null;
+    this.playerPromise = null;
+    if (!current) return;
+    await (typeof current.destroy === 'function' ? current.destroy() : current.unload()).catch(
+      () => {},
+    );
   }
 
   /** Pays the cold costs before the first tap (InnerTubeXResolver.warm): the session, the player script, BotGuard. */
@@ -214,6 +224,7 @@ export class YouTubeEngine {
     this.loadController.abort();
     this.loadController = new AbortController();
     this.clearExternal();
+    this.audio.preload = 'auto';
     const generation = ++this.generation;
     this.loading = true;
     const started = performance.now();
@@ -267,10 +278,39 @@ export class YouTubeEngine {
         .init()
         .catch((error: unknown) => trackLog.w(`BotGuard init failed: ${String(error)}`, videoId));
 
+      const preferPremium =
+        import.meta.env.VITE_DESKTOP === '1' &&
+        preferences().youtubePremiumAudio &&
+        ytAuthSnapshot().signedIn &&
+        qualityMaxKbps(currentQuality()) > 160;
       const skip = new Set<PlayerClientName>();
       let lastError: unknown = null;
       let yt = this.yt;
       let signed = false;
+      let premiumFallbackUsed = false;
+      if (preferPremium) {
+        try {
+          yt = await timed('signed-in InnerTube session', videoId, getSignedInnertube);
+          this.checkCurrent(generation);
+          signed = true;
+          trackLog.i('preferring signed-in Premium audio stream', videoId);
+        } catch (error) {
+          if (error instanceof SupersededError) throw error;
+          trackLog.w(
+            `Signed-in Premium session unavailable, using standard audio: ${String(error)}`,
+            videoId,
+          );
+          premiumFallbackUsed = true;
+        }
+      }
+      const fallbackToAnonymous = () => {
+        trackLog.w('Signed-in Premium stream failed; falling back to standard audio', videoId);
+        premiumFallbackUsed = true;
+        signed = false;
+        yt = this.yt!;
+        skip.clear();
+        lastError = null;
+      };
       for (let attempt = 0; attempt < CLIENT_ATTEMPTS; attempt++) {
         let resolved: ResolvedPlayer;
         try {
@@ -278,6 +318,11 @@ export class YouTubeEngine {
             resolvePlayer(yt, videoId, skip, signed),
           );
         } catch (error) {
+          if (signed && preferPremium && !premiumFallbackUsed) {
+            fallbackToAnonymous();
+            attempt = -1;
+            continue;
+          }
           // An age gate is a verdict on the visitor, not the track: ask again
           // as the signed-in user, through the extension (prompt §5.3).
           if (
@@ -311,6 +356,10 @@ export class YouTubeEngine {
             `streaming failed: ${describe(error)}`,
             resolved.signed,
           );
+          if (attempt + 1 >= CLIENT_ATTEMPTS && signed && preferPremium && !premiumFallbackUsed) {
+            fallbackToAnonymous();
+            attempt = -1;
+          }
         }
       }
       throw lastError instanceof Error
@@ -695,7 +744,8 @@ export class YouTubeEngine {
     this.direct = null;
     this.adapter?.dispose();
     this.adapter = null;
-    await this.player?.unload();
+    if (stream.manifest) await this.player?.unload();
+    else await this.destroyPlayer();
     this.checkCurrent(generation);
     this.audio.pause();
     this.audio.removeAttribute('src');
@@ -819,13 +869,14 @@ export class YouTubeEngine {
     this.loadController.abort();
     this.clearExternal();
     this.audio.pause();
+    this.audio.preload = 'none';
     this.audio.removeAttribute('src');
     this.audio.load();
     this.current = null;
     this.direct = null;
     const adapter = this.adapter;
     this.adapter = null;
-    await this.player?.unload();
+    await this.destroyPlayer();
     adapter?.dispose();
   }
 }

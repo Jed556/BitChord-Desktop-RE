@@ -272,6 +272,9 @@ class TooltipManager {
 
   private dismiss(immediate = false) {
     this.currentTarget = null;
+    if (this.activeGlobalTarget && !this.activeGlobalTarget.isConnected) {
+      this.activeGlobalTarget = null;
+    }
     this.isVisible = false;
 
     const prefersReducedMotion =
@@ -589,6 +592,12 @@ class TooltipManager {
         if (this.currentTarget && !this.currentTarget.isConnected) {
           this.hide(true);
           this.activeGlobalTarget = null;
+        }
+        if (this.activeGlobalTarget && !this.activeGlobalTarget.isConnected) {
+          this.activeGlobalTarget = null;
+        }
+        if (this.clickSuppressedTarget && !this.clickSuppressedTarget.isConnected) {
+          this.clearClickSuppression?.();
         }
       });
 

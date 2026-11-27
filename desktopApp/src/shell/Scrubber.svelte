@@ -1,10 +1,12 @@
 <script lang="ts">
   import { useScrubber, clock } from './useScrubber';
   import { usePlayer, getPlayhead } from '@/state/player';
+  import { useUi } from '@/state/ui';
   import { readableStore } from '@/lib/reactivity.svelte';
   import MixWindowHighlight from './MixWindowHighlight.svelte';
 
-  const scrubber = useScrubber(),
+  const ui = readableStore(useUi),
+    scrubber = useScrubber({ active: () => !$ui.fullScreen }),
     player = readableStore(usePlayer);
   const time =
     'pointer-events-none absolute bottom-[9px] type-[600_11px/13px] tabular-nums text-primary opacity-0 transition-opacity group-hover/scrub:opacity-100 group-data-dragging/scrub:opacity-100';
@@ -51,7 +53,7 @@
     <MixWindowHighlight />
     <div
       bind:this={scrubber.bar.current}
-      class="absolute inset-y-0 left-0 w-[calc(var(--progress)*100%)] rounded-full bg-secondary transition-[background-color] duration-100 ease-in [--progress:0] group-hover/scrub:bg-primary group-data-dragging/scrub:bg-primary"
+      class="absolute inset-y-0 left-0 w-full origin-left bg-secondary [transform:scaleX(var(--progress))] transition-[background-color] duration-100 ease-in [--progress:0] group-hover/scrub:bg-primary group-data-dragging/scrub:bg-primary"
     ></div>
   </div>
 </div>

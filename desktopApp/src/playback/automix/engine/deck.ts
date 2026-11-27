@@ -75,6 +75,8 @@ export class Deck {
 
   readonly normalization: GainNode;
   readonly sweepStages: { highpass: BiquadFilterNode; lowpass: BiquadFilterNode }[];
+  private readonly source: MediaElementAudioSourceNode;
+  private filtersActive = false;
   private echoNodes: AudioNode[] = [];
   private echoTap: GainNode | null = null;
   private readonly dry: GainNode;
@@ -85,14 +87,14 @@ export class Deck {
     readonly audio: HTMLAudioElement,
     destination: AudioNode,
   ) {
-    this.eq = new ThreeBandEQ(ctx);
+    this.eq = new ThreeBandEQ(ctx, () => this.engageFilters());
     this.gain = new GainNode(ctx, { gain: 1 });
     this.fader = new GainNode(ctx, { gain: 1 });
     this.sweep = {
       highpass: new BiquadFilterNode(ctx, { type: 'highpass', frequency: 20, Q: 0.7 }),
       lowpass: new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 20000, Q: 0.7 }),
     };
-    ctx.createMediaElementSource(audio).connect(this.eq.input);
+    this.source = ctx.createMediaElementSource(audio);
     this.normalization = new GainNode(ctx);
     const second = {
       highpass: new BiquadFilterNode(ctx, { type: 'highpass', frequency: 0, Q: Math.SQRT1_2 }),
@@ -100,17 +102,58 @@ export class Deck {
     };
     this.sweepStages = [this.sweep, second];
     this.dry = new GainNode(ctx);
-    this.eq.output
-      .connect(this.normalization)
-      .connect(this.sweep.highpass)
+
+    // Keep internal filter and output subchains wired; swap only bypass links when idle vs mixing.
+    this.sweep.highpass
       .connect(this.sweep.lowpass)
       .connect(second.highpass)
-      .connect(second.lowpass)
-      .connect(this.dry)
-      .connect(this.gain)
-      .connect(this.fader)
-      .connect(destination);
+      .connect(second.lowpass);
+    this.dry.connect(this.gain).connect(this.fader).connect(destination);
+
+    // True-bypass all 7 BiquadFilterNodes during normal single-track playback.
+    this.source.connect(this.normalization);
+    this.normalization.connect(this.dry);
     audio.preservesPitch = true;
+  }
+
+  get filtersBypassed(): boolean {
+    return !this.filtersActive;
+  }
+
+  /** Wires EQ and sweep filters into the signal path for active transition automation. */
+  engageFilters(): void {
+    if (this.filtersActive) return;
+    try {
+      this.source.disconnect();
+    } catch {
+      /* already disconnected */
+    }
+    try {
+      this.normalization.disconnect();
+    } catch {
+      /* already disconnected */
+    }
+    this.source.connect(this.eq.input);
+    this.eq.output.connect(this.normalization);
+    this.normalization.connect(this.sweep.highpass);
+    this.sweepStages[1]!.lowpass.connect(this.dry);
+    this.filtersActive = true;
+  }
+
+  /** Bypasses EQ and sweep filters cleanly once a transition finishes or cancels. */
+  bypassFilters(): void {
+    if (!this.filtersActive) return;
+    this.clearEcho();
+    for (const node of [this.source, this.eq.output, this.normalization, this.sweepStages[1]!.lowpass]) {
+      try {
+        node.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+    }
+    this.source.connect(this.normalization);
+    this.normalization.connect(this.dry);
+    this.filtersActive = false;
   }
 
   get durationSec(): number {
@@ -212,6 +255,7 @@ export class Deck {
     this.gain.gain.setValueAtTime(1, now);
     this.eq.reset();
     this.resetSweep();
+    this.bypassFilters();
     this.audio.playbackRate = 1;
   }
 
@@ -240,6 +284,7 @@ export class Deck {
 
   prepareEcho(seconds: number): { send: AudioParam; dry: AudioParam } {
     this.clearEcho();
+    this.engageFilters();
     const ctx = this.ctx,
       send = new GainNode(ctx, { gain: 0 });
     const delay = new DelayNode(ctx, { maxDelayTime: 1.1, delayTime: seconds });

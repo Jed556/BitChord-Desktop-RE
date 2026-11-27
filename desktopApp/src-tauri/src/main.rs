@@ -7,6 +7,7 @@ mod discord;
 mod jiosaavn;
 mod library;
 mod manifest;
+mod memory;
 mod providers;
 mod scrobbling;
 mod settings;
@@ -25,6 +26,7 @@ use tauri_plugin_opener::OpenerExt;
 pub const PROFILE_ID: [u8; 16] = [
     0x42, 0x69, 0x74, 0x43, 0x68, 0x6f, 0x72, 0x64, 0x54, 0x61, 0x75, 0x72, 0x69, 0x31, 0x38, 0x31,
 ];
+pub const WEBVIEW_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,BackForwardCache,Prerender2,OptimizationHints,MediaRouter,Translate,AutofillServerCommunication,InterestFeedContentSuggestions,OptimizationGuideModelDownloading --disable-component-update --disable-extensions --disable-sync --disable-default-apps --disk-cache-size=33554432 --media-cache-size=16777216 --js-flags=--max-semi-space-size=8";
 static WINDOW_ID: AtomicU64 = AtomicU64::new(1);
 
 struct DesktopPaths {
@@ -86,6 +88,7 @@ fn open_client_window(app: &tauri::AppHandle, url: url::Url) -> Result<(), Strin
         .inner_size(980.0, 760.0)
         .min_inner_size(520.0, 500.0)
         .user_agent(providers::USER_AGENT)
+        .additional_browser_args(WEBVIEW_BROWSER_ARGS)
         .data_directory(paths.profile.clone())
         .data_store_identifier(PROFILE_ID)
         .initialization_script(providers::SPOTIFY_HOOK)
@@ -121,6 +124,7 @@ fn open_popup(app: &tauri::AppHandle, url: url::Url) -> Result<(), String> {
         .title("BitChord")
         .inner_size(980.0, 760.0)
         .user_agent(providers::USER_AGENT)
+        .additional_browser_args(WEBVIEW_BROWSER_ARGS)
         .data_directory(paths.profile.clone())
         .data_store_identifier(PROFILE_ID)
         .initialization_script(providers::SPOTIFY_HOOK)
@@ -300,6 +304,7 @@ fn main() {
                 .title("BitChord Spotify check")
                 .visible(false)
                 .skip_taskbar(true)
+                .additional_browser_args(WEBVIEW_BROWSER_ARGS)
                 .data_directory(profile)
                 .data_store_identifier(PROFILE_ID)
                 .build()?;
@@ -324,6 +329,7 @@ fn main() {
                 .decorations(false)
                 .transparent(true)
                 .shadow(true)
+                .additional_browser_args(WEBVIEW_BROWSER_ARGS)
                 .data_directory(profile)
                 .use_https_scheme(true)
                 .data_store_identifier(PROFILE_ID)
@@ -336,13 +342,25 @@ fn main() {
                     tauri::webview::NewWindowResponse::Deny
                 })
                 .build()?;
-            let initial_backdrop = app
-                .state::<backend::Backend>()
+            let backend = app.state::<backend::Backend>();
+            let initial_backdrop = backend
                 .preference("windowBackdrop")
                 .as_str()
                 .unwrap_or("OFF")
                 .to_owned();
-            if initial_backdrop != "OFF" {
+            let liquid_glass_active = backend
+                .preference("liquidGlass")
+                .as_bool()
+                .unwrap_or(false)
+                && !backend
+                    .preference("reduceDynamicBlur")
+                    .as_bool()
+                    .unwrap_or(false)
+                && !backend
+                    .preference("glassPerformance")
+                    .as_bool()
+                    .unwrap_or(false);
+            if initial_backdrop != "OFF" && !liquid_glass_active {
                 shell::apply_window_backdrop(&main, &initial_backdrop, None);
             }
             if std::env::args().any(|arg| arg == "--inspect") {
@@ -366,22 +384,38 @@ fn main() {
                     if !stop_on_close && tray_enabled {
                         api.prevent_close();
                         let _ = window.hide();
+                        if let Some(main_win) = window.app_handle().get_webview_window("main") {
+                            memory::set_window_low_memory(&main_win, true);
+                        }
                     }
                 }
-                if matches!(event, tauri::WindowEvent::Resized(_))
-                    && window.is_minimized().unwrap_or(false)
+                if matches!(event, tauri::WindowEvent::Resized(_)) {
+                    if let Some(main_win) = window.app_handle().get_webview_window("main") {
+                        if window.is_minimized().unwrap_or(false) {
+                            let backend = window.app_handle().state::<backend::Backend>();
+                            let minimize_to_tray = backend
+                                .preference("minimizeToTray")
+                                .as_bool()
+                                .unwrap_or(false);
+                            let tray_enabled = backend
+                                .preference("trayIconEnabled")
+                                .as_bool()
+                                .unwrap_or(true);
+                            if minimize_to_tray && tray_enabled {
+                                let _ = window.hide();
+                            }
+                            memory::set_window_low_memory(&main_win, true);
+                        } else if window.is_visible().unwrap_or(false) {
+                            memory::set_window_low_memory(&main_win, false);
+                        }
+                    }
+                }
+                if matches!(event, tauri::WindowEvent::Focused(true))
+                    && !window.is_minimized().unwrap_or(false)
+                    && window.is_visible().unwrap_or(false)
                 {
-                    let backend = window.app_handle().state::<backend::Backend>();
-                    let minimize_to_tray = backend
-                        .preference("minimizeToTray")
-                        .as_bool()
-                        .unwrap_or(false);
-                    let tray_enabled = backend
-                        .preference("trayIconEnabled")
-                        .as_bool()
-                        .unwrap_or(true);
-                    if minimize_to_tray && tray_enabled {
-                        let _ = window.hide();
+                    if let Some(main_win) = window.app_handle().get_webview_window("main") {
+                        memory::set_window_low_memory(&main_win, false);
                     }
                 }
             }

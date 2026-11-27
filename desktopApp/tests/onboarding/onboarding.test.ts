@@ -178,3 +178,68 @@ it('supports additional registered steps and retries failed completion', async (
   click('Start listening');
   await vi.waitFor(() => expect(finish).toHaveBeenCalledTimes(2));
 });
+
+it('renders channel/user photos in the Listen as list and selects clicked profiles', async () => {
+  native.call.mockResolvedValue({ ok: true });
+  render();
+  await auth({
+    ...signedIn,
+    active: {
+      id: 'personal',
+      name: 'Jed556',
+      handle: '@Jed556',
+      avatarUrl: null,
+      brand: false,
+      authUser: '0',
+    },
+    accounts: [
+      {
+        authUser: '0',
+        name: 'Jed556',
+        email: 'jed@example.com',
+        avatarUrl: 'https://example.com/account.jpg',
+        channels: [
+          {
+            id: 'personal',
+            name: 'Jed556',
+            handle: '@Jed556',
+            avatarUrl: null,
+            brand: false,
+          },
+          {
+            id: 'brand-with-photo',
+            name: 'Jed',
+            handle: '@556jed',
+            avatarUrl: 'https://example.com/brand.jpg',
+            brand: true,
+          },
+          {
+            id: 'brand-no-photo',
+            name: 'Studio',
+            handle: '@studio',
+            avatarUrl: null,
+            brand: true,
+          },
+        ],
+      },
+    ],
+  });
+
+  const profiles = [...target.querySelectorAll<HTMLButtonElement>('.profiles .profile')];
+  expect(profiles).toHaveLength(3);
+  expect(profiles[0]!.querySelector<HTMLImageElement>('.profile-avatar img')?.getAttribute('src')).toBe(
+    'https://example.com/account.jpg',
+  );
+  expect(profiles[1]!.querySelector<HTMLImageElement>('.profile-avatar img')?.getAttribute('src')).toBe(
+    'https://example.com/brand.jpg',
+  );
+  expect(profiles[2]!.querySelector('.profile-avatar img')).toBeNull();
+  expect(target.querySelector<HTMLImageElement>('.account-avatar img')?.getAttribute('src')).toBe(
+    'https://example.com/account.jpg',
+  );
+
+  profiles[1]!.click();
+  await vi.waitFor(() =>
+    expect(native.call).toHaveBeenCalledWith('yt.selectChannel', { channelId: 'brand-with-photo' }),
+  );
+});

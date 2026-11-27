@@ -12,38 +12,56 @@ import { canvasForTrack, getCachedCanvas, trackCanvasCacheKey } from '@/data/can
 const DISCORD_APP_ICON =
   'https://cdn.discordapp.com/app-icons/1543679166967193620/74361f23671d710d43c1e3526bb69b82.png';
 
+export interface LocalDiscordUser {
+  id: string;
+  username: string;
+  name: string;
+  avatarUrl: string | null;
+}
+
 interface LocalStatus {
   connected: boolean;
   problem: string | null;
+  user: LocalDiscordUser | null;
 }
 export const useLocalDiscord = create<
   LocalStatus & {
     enabled: boolean;
     showQuality: boolean;
-    showAnimatedArtwork: boolean;
     setEnabled: (enabled: boolean) => void;
     setQuality: (showQuality: boolean) => void;
-    setAnimatedArtwork: (showAnimatedArtwork: boolean) => void;
   }
 >()(
   persist(
     (set) => ({
       connected: false,
       problem: null,
+      user: null,
       enabled: false,
       showQuality: true,
-      showAnimatedArtwork: true,
       setEnabled: (enabled) => set({ enabled }),
       setQuality: (showQuality) => set({ showQuality }),
-      setAnimatedArtwork: (showAnimatedArtwork) => set({ showAnimatedArtwork }),
     }),
     {
       name: 'bitchord:desktop-discord',
-      partialize: ({ enabled, showQuality, showAnimatedArtwork }) => ({
+      partialize: ({ enabled, showQuality }) => ({
         enabled,
         showQuality,
-        showAnimatedArtwork,
       }),
+      merge: (persistedState, currentState) => {
+        if (persistedState && typeof persistedState === 'object') {
+          const legacy = persistedState as { showAnimatedArtwork?: unknown } & Partial<LocalStatus>;
+          if (
+            legacy.showAnimatedArtwork === false &&
+            useDiscordOptions.getState().options.showAnimatedArtwork !== false
+          ) {
+            useDiscordOptions.getState().set({ showAnimatedArtwork: false });
+          }
+          const { showAnimatedArtwork: _dropped, ...rest } = legacy;
+          return { ...currentState, ...rest };
+        }
+        return currentState;
+      },
     },
   ),
 );
@@ -194,7 +212,11 @@ export function resolveDiscordArtwork(
   return DISCORD_APP_ICON;
 }
 
-function buttonLabel(template: string, fallback: string, track: DiscordNowPlaying) {
+export function formatDiscordButtonLabel(
+  template: string,
+  fallback: string,
+  track: Pick<DiscordNowPlaying, 'title' | 'artist' | 'album'>,
+) {
   return (template.trim() || fallback)
     .replace(
       /\{(song|artist|album)\}/g,
@@ -213,12 +235,12 @@ export function nativeActivity(
   // Repository track ids aren't YouTube ids, so never publish broken watch links.
   if (options.button1Visible && !track.videoId.startsWith('bcsrc:'))
     buttons.push({
-      label: buttonLabel(options.button1Text, 'Listen on YouTube Music', track),
+      label: formatDiscordButtonLabel(options.button1Text, 'Listen on YouTube Music', track),
       url: `https://music.youtube.com/watch?v=${encodeURIComponent(track.videoId)}`,
     });
   if (options.button2Visible)
     buttons.push({
-      label: buttonLabel(options.button2Text, 'BitChord Desktop', track),
+      label: formatDiscordButtonLabel(options.button2Text, 'BitChord Desktop', track),
       url: 'https://github.com/Jed556/BitChord-Desktop-RE',
     });
   return {
@@ -252,7 +274,7 @@ async function update(activity: ReturnType<typeof nativeActivity> | null, probe 
 }
 export function refreshLocalDiscord() {
   void update(null, true).catch((e: unknown) =>
-    useLocalDiscord.setState({ connected: false, problem: String(e) }),
+    useLocalDiscord.setState({ connected: false, user: null, problem: String(e) }),
   );
 }
 
@@ -268,7 +290,7 @@ export function useNativeDiscordPresence() {
     let resolvedAnimUrl: string | null = null;
 
     const publish = (force = false) => {
-      const { enabled, showQuality, showAnimatedArtwork } = useLocalDiscord.getState();
+      const { enabled, showQuality } = useLocalDiscord.getState();
       const { status, nowPlaying: np, queue, index } = usePlayer.getState();
       const options = useDiscordOptions.getState().options;
       if (!enabled || !np || ['idle', 'paused', 'error'].includes(status)) {
@@ -295,7 +317,7 @@ export function useNativeDiscordPresence() {
       const album = queue[index]?.track.album?.name ?? null;
 
       // Check synchronous cache first if animated artwork is enabled
-      const allowAnimated = showAnimatedArtwork && options.showAnimatedArtwork !== false;
+      const allowAnimated = options.showAnimatedArtwork !== false;
       if (allowAnimated && !resolvedAnimUrl) {
         const keyForCache = trackCanvasCacheKey(np.title, np.artist, np.videoId);
         const cached = keyForCache ? getCachedCanvas(keyForCache, !!album?.trim()) : undefined;
@@ -310,7 +332,6 @@ export function useNativeDiscordPresence() {
         np.videoId,
         options,
         showQuality,
-        showAnimatedArtwork,
         effectiveAnimUrl,
       ]);
       if (!force && lastKey === key) return;
@@ -380,6 +401,17 @@ export function useNativeDiscordPresence() {
       timer = setTimeout(() => publish(true), 300);
     };
     let audio: HTMLAudioElement | null = null;
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const syncInterval = () => {
+      const shouldPoll =
+        useLocalDiscord.getState().enabled && usePlayer.getState().status === 'playing';
+      if (shouldPoll && !interval) {
+        interval = setInterval(() => publish(true), 15_000);
+      } else if (!shouldPoll && interval) {
+        clearInterval(interval);
+        interval = undefined;
+      }
+    };
     const bind = () => {
       audio?.removeEventListener('seeked', soon);
       audio = getAudio();
@@ -391,19 +423,22 @@ export function useNativeDiscordPresence() {
       if (
         state.status !== before.status ||
         state.nowPlaying?.videoId !== before.nowPlaying?.videoId
-      )
+      ) {
+        syncInterval();
         soon();
+      }
     });
     const offOptions = useDiscordOptions.subscribe(soon);
     const offLocal = useLocalDiscord.subscribe((state, before) => {
       if (
         state.enabled !== before.enabled ||
-        state.showQuality !== before.showQuality ||
-        state.showAnimatedArtwork !== before.showAnimatedArtwork
-      )
+        state.showQuality !== before.showQuality
+      ) {
+        syncInterval();
         soon();
+      }
     });
-    const interval = setInterval(() => publish(true), 15_000);
+    syncInterval();
     soon();
     return () => {
       disposed = true;

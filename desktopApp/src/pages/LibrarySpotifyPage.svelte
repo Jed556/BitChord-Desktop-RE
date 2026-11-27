@@ -67,7 +67,7 @@
           class="flex w-full min-w-0 flex-col text-start"
           oncontextmenu={(event) => openContextMenu(event, playlist)}
         >
-          <Artwork url={playlist.imageUrl} title={playlist.name} size={220} />
+          <Artwork url={playlist.imageUrl} title={playlist.name} size={160} maxPixels={226} />
           <div class="mt-2 flex min-w-0 w-full flex-col gap-px">
             <span class="truncate type-callout">{playlist.name}</span>
             {#if playlist.owner}

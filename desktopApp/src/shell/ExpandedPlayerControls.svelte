@@ -51,7 +51,7 @@
       <MixWindowHighlight />
       <div
         bind:this={scrubber.bar.current}
-        class="absolute inset-y-0 left-0 w-[calc(var(--progress)*100%)] rounded-full bg-secondary transition-[background-color] duration-120 ease-in [--progress:0] group-hover/hit:bg-primary group-data-dragging/scrub:bg-primary"
+        class="absolute inset-y-0 left-0 w-full origin-left bg-secondary [transform:scaleX(var(--progress))] transition-[background-color] duration-120 ease-in [--progress:0] group-hover/hit:bg-primary group-data-dragging/scrub:bg-primary"
       ></div>
     </div>
   </div>

@@ -8,6 +8,7 @@ import type { Track } from '@/data/music/types';
 import { extensionQueryKey } from '@/extension/useExtension';
 import { artworkAtPixels, originalArtwork } from '@/lib/artwork';
 import { queryClient } from '@/lib/queryClient';
+import { useUi } from './ui';
 import { extendStation } from '@/playback/queue/builder';
 import {
   applyJump,
@@ -315,6 +316,8 @@ function applyVolumes() {
 
 let graph: AutomixGraph | null = null;
 let graphPromise: Promise<AutomixGraph | null> | null = null;
+const IDLE_AUDIO_SUSPEND_MS = 3000;
+let audioSuspendTimer: ReturnType<typeof setTimeout> | null = null;
 /** The track AutoMix loaded on the back deck, for the handoff. */
 let mixLoaded: { videoId: string; track: LoadedTrack } | null = null;
 /**
@@ -323,6 +326,47 @@ let mixLoaded: { videoId: string; track: LoadedTrack } | null = null;
  * aren't the user's and mustn't move the player.
  */
 let holding = false;
+
+function cancelAudioSuspend(): void {
+  if (audioSuspendTimer !== null) {
+    clearTimeout(audioSuspendTimer);
+    audioSuspendTimer = null;
+  }
+}
+
+function isAudioGraphActive(): boolean {
+  const { status } = usePlayer.getState();
+  return (
+    status === 'playing' ||
+    status === 'loading' ||
+    status === 'buffering' ||
+    fade !== null ||
+    sourceChange !== null ||
+    holding ||
+    Boolean(graph?.dj.mixing)
+  );
+}
+
+function syncAudioContextActivity(): void {
+  const currentGraph = graph;
+  if (!currentGraph) return;
+  if (isAudioGraphActive()) {
+    cancelAudioSuspend();
+    if (typeof currentGraph.ctx.resume === 'function' && currentGraph.ctx.state === 'suspended') {
+      void currentGraph.ctx.resume().catch(() => {});
+    }
+    return;
+  }
+  if (audioSuspendTimer !== null) return;
+  audioSuspendTimer = setTimeout(() => {
+    audioSuspendTimer = null;
+    const latest = graph;
+    if (!latest || isAudioGraphActive()) return;
+    if (typeof latest.ctx.suspend === 'function' && latest.ctx.state === 'running') {
+      void latest.ctx.suspend().catch(() => {});
+    }
+  }, IDLE_AUDIO_SUSPEND_MS);
+}
 
 /** Builds the Web Audio graph and the mix loop over the decks, once. */
 function ensureAutomix(): Promise<AutomixGraph | null> {
@@ -371,6 +415,8 @@ function ensureAutomix(): Promise<AutomixGraph | null> {
         handoff: automixHandoff,
         fallbackSeconds: () => usePlayer.getState().crossfadeSec || 6,
         sungSpans,
+        shouldPublishCountdown: () =>
+          usePlayer.getState().showNerdStats || useUi.getState().automixOverviewOpen,
         hold: (on) => {
           holding = on;
           usePlayer.setState(on ? { status: 'playing', mixing: true } : { mixing: false });
@@ -391,16 +437,19 @@ function ensureAutomix(): Promise<AutomixGraph | null> {
                 incomingEntry &&
                 incomingEntry.track.videoId === event.incomingVideoId
               ) {
+                const outgoingRaw =
+                  outgoingEntry.track.thumbnail ?? state.nowPlaying?.artworkUrl ?? null;
+                const incomingRaw = incomingEntry.track.thumbnail ?? null;
                 visualGeneration = autoMixVisualFeed.arm(
                   {
                     entryId: outgoingEntry.entryId,
                     videoId: outgoingEntry.track.videoId,
-                    artworkUrl: outgoingEntry.track.thumbnail ?? state.nowPlaying?.artworkUrl ?? null,
+                    artworkUrl: (outgoingRaw && originalArtwork(outgoingRaw)) || outgoingRaw,
                   },
                   {
                     entryId: incomingEntry.entryId,
                     videoId: incomingEntry.track.videoId,
-                    artworkUrl: incomingEntry.track.thumbnail ?? null,
+                    artworkUrl: (incomingRaw && originalArtwork(incomingRaw)) || incomingRaw,
                   },
                   event.overlapStartSec,
                   event.overlapEndSec,
@@ -433,6 +482,12 @@ function ensureAutomix(): Promise<AutomixGraph | null> {
     graph = built;
     autoMixVisualFeed.setAudioClock(() => built.ctx.currentTime);
     applyVolumes();
+    syncAudioContextActivity();
+    useUi.subscribe((state, previous) => {
+      if (state.automixOverviewOpen && !previous.automixOverviewOpen) {
+        built.dj.pushNow?.();
+      }
+    });
     if (import.meta.env.DEV) Object.assign(window, { __bcAutomix: built, __bcAnalyzer: analyzer });
     return built;
   });
@@ -537,7 +592,8 @@ function syncAutomix() {
   void ensureAutomix().then((g) => {
     const { automix, automixBars } = usePlayer.getState();
     if (!g || !automix || sourceChange) return;
-    void g.ctx.resume();
+    cancelAudioSuspend();
+    if (typeof g.ctx.resume === 'function') void g.ctx.resume().catch(() => {});
     g.dj.transitionBars = automixBars;
     g.dj.start();
   });
@@ -650,7 +706,7 @@ function prepareUpcomingMusicOnly() {
 
 // ---- Session persistence, kept across launches ------------------------------------
 
-const LOCAL_POSITION_SAVE_MS = 1000;
+const LOCAL_POSITION_SAVE_MS = 5000;
 const NATIVE_POSITION_SAVE_MS = 5000;
 
 let lastLocalSessionFingerprint = '';
@@ -695,8 +751,15 @@ function currentSessionDuration(state: PlayerState): number | null {
 
 function persistPlaybackSession({ immediate = false } = {}): void {
   if (partyHooks?.inParty()) return;
-  const state = usePlayer.getState();
   const now = Date.now();
+  if (
+    !immediate &&
+    now - lastLocalPositionSaveAt < LOCAL_POSITION_SAVE_MS &&
+    now - lastNativePositionSaveAt < NATIVE_POSITION_SAVE_MS
+  ) {
+    return;
+  }
+  const state = usePlayer.getState();
   const session = buildPlaybackSession({
     queue: state.queue,
     index: state.index,
@@ -896,7 +959,10 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     const hasLoadedDeck = Boolean(audio && entry && loadedEntryId === entry.entryId);
     const resuming = !hasLoadedDeck || !audio || audio.paused || status === 'error';
     // A routed graph left suspended (no gesture when it was built) would play silence.
-    if (resuming) void graph?.ctx.resume();
+    if (resuming) {
+      cancelAudioSuspend();
+      if (graph && typeof graph.ctx.resume === 'function') void graph.ctx.resume().catch(() => {});
+    }
     // A listener in a party the host has locked: the press moves this device alone.
     if (partyHooks?.onLockedTransport(resuming)) return;
     if (!hasLoadedDeck || !audio || status === 'error') {
@@ -1060,6 +1126,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   setShowNerdStats(showNerdStats) {
     set({ showNerdStats });
     saveSettings(get());
+    if (showNerdStats) graph?.dj.pushNow?.();
   },
 }));
 
@@ -1176,6 +1243,10 @@ async function startAt(
     deck.gain = 1;
     deck.audio.playbackRate = usePlayer.getState().playbackRate;
     applyVolumes();
+    if (autoplay && graph) {
+      cancelAudioSuspend();
+      if (typeof graph.ctx.resume === 'function') void graph.ctx.resume().catch(() => {});
+    }
     const track = await deck.engine.load(entry.track.videoId, {
       startSec,
       autoplay,
@@ -1920,8 +1991,11 @@ export const partyPlayer = {
   play(): void {
     if (usePlayer.getState().status === 'loading') return;
     const audio = getAudio();
-    if (audio?.paused)
+    if (audio?.paused) {
+      cancelAudioSuspend();
+      if (graph && typeof graph.ctx.resume === 'function') void graph.ctx.resume().catch(() => {});
       void audio.play().catch((e: unknown) => trackLog.w(`party play() refused: ${String(e)}`));
+    }
   },
   pause(): void {
     const audio = getAudio();
@@ -1952,6 +2026,9 @@ export const partyPlayer = {
 
 if (import.meta.env.VITE_DESKTOP === '1') {
   usePlayer.subscribe((state, before) => {
+    if (state.status !== before.status || state.mixing !== before.mixing) {
+      syncAudioContextActivity();
+    }
     if (
       state.queue !== before.queue ||
       state.index !== before.index ||

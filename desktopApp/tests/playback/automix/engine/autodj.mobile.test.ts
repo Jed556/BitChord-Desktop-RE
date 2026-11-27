@@ -297,3 +297,48 @@ it('skips analysis before requesting tracks when mobile mode hits content guard,
     dj.stop();
   }
 });
+
+it('suppresses unchanged 1Hz AutoDJ snapshot broadcasts unless countdown visibility is enabled', async () => {
+  vi.useFakeTimers();
+  useAutomixSettings.setState({ mixingStyle: 'mobile' });
+  analyses.set('a', analysis('a', 120));
+  analyses.set('b', analysis('b', 120));
+  const front = deck();
+  front.expectedTrackTime = 40;
+  front.timeline.ctxTimeAt = (t: number) => t - 40;
+  let publishCountdown = false;
+  const onUpdate = vi.fn();
+  const host = {
+    ctx: front.ctx,
+    front: () => front as unknown as Deck,
+    back: () => deck() as unknown as Deck,
+    current: () => ({ videoId: 'a', title: 'Song A', artist: 'Artist' }),
+    next: () => ({ videoId: 'b', title: 'Song B', artist: 'Artist' }),
+    loadBack: vi.fn().mockResolvedValue(true),
+    shouldPublishCountdown: () => publishCountdown,
+  } as unknown as AutomixHost;
+  const dj = new AutoDJ(host, onUpdate);
+  try {
+    dj.start();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+
+    // Steady playback ticks with no countdown subscriber should not broadcast every second.
+    front.expectedTrackTime = 41;
+    await vi.advanceTimersByTimeAsync(1000);
+    front.expectedTrackTime = 42;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+
+    dj.pushNow();
+    expect(onUpdate).toHaveBeenCalledTimes(2);
+
+    // Enabling countdown visibility publishes live second-by-second countdown changes.
+    publishCountdown = true;
+    (front.ctx as { currentTime: number }).currentTime += 2;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onUpdate).toHaveBeenCalledTimes(3);
+  } finally {
+    dj.stop();
+  }
+});

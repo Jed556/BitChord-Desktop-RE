@@ -8,6 +8,7 @@
   import type { HeaderInfo } from '@/data/music/types';
   import Artwork from './Artwork.svelte';
   import ExplicitBadge from './ExplicitBadge.svelte';
+  import { sizedArtwork } from '@/lib/artwork';
   import { useDesktopPreferences } from '@/desktop/preferences';
   import { readableStore } from '@/lib/reactivity.svelte';
   import { artistHref } from './links';
@@ -46,7 +47,7 @@
     <div
       class="detail-cover-backdrop"
       aria-hidden="true"
-      style:background-image={`url(${JSON.stringify(info.thumbnail)})`}
+      style:background-image={`url(${JSON.stringify(sizedArtwork(info.thumbnail, 226, 1, 226))})`}
     ></div>
   {/if}
   <div
@@ -57,9 +58,9 @@
         class="absolute inset-0 -z-1 scale-88 opacity-30 blur-[20px] saturate-200"
         aria-hidden="true"
       >
-        <Artwork url={info.thumbnail} size={80} radius="var(--radius-artwork-large)" />
+        <Artwork url={info.thumbnail} size={60} maxPixels={60} radius="var(--radius-artwork-large)" />
       </div>{/if}
-    <Artwork url={info.thumbnail} size={270} radius="var(--radius-artwork-large)" eager />
+    <Artwork url={info.thumbnail} size={226} maxPixels={226} radius="var(--radius-artwork-large)" eager />
   </div>
   <div class="flex flex-col pt-[37px] [grid-area:headings] max-md:items-center max-md:pt-5">
     <h1 class="flex items-center type-large-title-emphasized leading-[30px] max-md:justify-center">

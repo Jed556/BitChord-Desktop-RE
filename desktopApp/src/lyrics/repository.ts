@@ -56,7 +56,7 @@ function remember(videoId: string, isrc: string | null | undefined) {
   if (isrcs.size > 100) isrcs.delete(isrcs.keys().next().value!);
 }
 
-const cache = new LruCache<string, { at: number; result: LyricsResult | null }>(64);
+const cache = new LruCache<string, { at: number; result: LyricsResult | null }>(16);
 
 /** Drops every remembered answer: a newly allowed host may have what was missing. */
 export function forgetLyrics() {

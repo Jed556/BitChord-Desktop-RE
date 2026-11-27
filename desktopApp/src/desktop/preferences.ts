@@ -10,6 +10,7 @@ export interface DesktopPreferences {
   wifiQuality: StreamingQuality;
   cellularQuality: StreamingQuality;
   dolbyAtmos: boolean;
+  youtubePremiumAudio: boolean;
   downloadQuality: 'STANDARD' | 'HIGH' | 'LOSSLESS';
   wifiOnlyDownloads: boolean;
   exportDownloads: boolean;
@@ -76,6 +77,7 @@ export const DEFAULT_PREFERENCES: DesktopPreferences = {
   wifiQuality: 'LOSSLESS',
   cellularQuality: 'LOSSLESS',
   dolbyAtmos: false,
+  youtubePremiumAudio: false,
   downloadQuality: 'LOSSLESS',
   wifiOnlyDownloads: true,
   exportDownloads: false,

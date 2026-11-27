@@ -45,6 +45,7 @@ function context(): SettingsContext {
     setMessage: vi.fn(),
     scanLocal: vi.fn(async () => {}),
     storageAction: vi.fn(async () => {}),
+    openAudioOutput: vi.fn(),
     invoke: vi.fn(),
   };
 }
@@ -101,6 +102,7 @@ describe('desktop settings visibility and actions', () => {
     expect(overview[2]!.rows.map((row) => row.id)).toEqual([
       'downloads',
       'playback',
+      'content_preferences',
       'appearance',
       'local_music',
       'storage',
@@ -121,6 +123,7 @@ describe('desktop settings visibility and actions', () => {
   });
   it('choice pages use the original setters and return to their owning category', () => {
     const ctx = context();
+    ctx.player = { ...ctx.player, automix: true };
     const sections = settingsSections(ctx);
     const wifi = settingsChoice(sections, 'on_wifi')!;
     expect(wifi.parent).toBe('/settings');
@@ -140,31 +143,44 @@ describe('desktop settings visibility and actions', () => {
     expect(visible(ctx).some((r) => r.id === 'automix-style')).toBe(false);
     expect(visible(ctx).some((r) => r.id === 'automix_art_transition')).toBe(false);
     expect(visible(ctx).some((r) => r.id === 'automix_mini_art_transition')).toBe(false);
+    expect(visible(ctx).some((r) => r.id === 'automix_performance')).toBe(false);
+    expect(visible(ctx).some((r) => r.id === 'work_out_genres')).toBe(false);
+    expect(visible(ctx).some((r) => r.id === 'loudness_off_on_speaker')).toBe(true);
     ctx.player = { ...ctx.player, automix: true };
     ctx.automix = { ...ctx.automix, mixingStyle: 'loops' };
     ctx.p = {
       ...ctx.p,
+      loudnessNormalization: false,
       animatedCoverArt: false,
       syncedLyrics: false,
       signatureApiEnabled: false,
     };
     const ids = visible(ctx).map((r) => r.id);
     expect(ids).toContain('blend-length');
-    expect(ids).toContain('automix-model');
+    expect(ids).toContain('automix_performance');
     expect(ids).toContain('automix_art_transition');
-    expect(ids).toContain('automix_mini_art_transition');
-    expect(
-      visible(ctx).find((r) => r.id === 'automix_art_transition')?.subrow,
-    ).toBe(true);
-    expect(
-      visible(ctx).find((r) => r.id === 'automix_mini_art_transition')?.subrow,
-    ).toBe(true);
+    expect(ids).not.toContain('loudness_off_on_speaker');
+    expect(ids).not.toContain('automix_mini_art_transition');
+    const artTransition = visible(ctx).find((r) => r.id === 'automix_art_transition')!;
+    expect(artTransition.subrow).toBe(true);
+    if (artTransition.control?.kind === 'toggle') artTransition.control.onChange(false);
+    expect(ctx.change).toHaveBeenCalledWith({
+      automixArtTransition: false,
+      automixMiniArtTransition: false,
+    });
+    const outputDevice = visible(ctx).find((r) => r.id === 'output_device')!;
+    expect(outputDevice.detail).toBe('System output');
+    outputDevice.action?.();
+    expect(ctx.openAudioOutput).toHaveBeenCalledOnce();
     for (const id of [
       'crossfade',
       'animated_cover_cellular',
       'spotify_canvas_background',
       'canvas_with_animated_cover',
       'prioritize_spotify_canvas',
+      'reduce_dynamic_blur',
+      'liquid_glass',
+      'glass_performance',
       'lyrics_sources',
       'translation_language',
       'artist_signatures_url',
@@ -173,56 +189,91 @@ describe('desktop settings visibility and actions', () => {
       expect(ids).not.toContain(id);
     expect(visible(ctx, 'crossfade')).toHaveLength(0);
   });
-  it('hides Canvas sub-options when Spotify Canvas background is off', () => {
+  it('consolidates Spotify Canvas modes and Glass & blur options cleanly', () => {
     const ctx = context();
     const appearance = settingsSections(ctx).find((section) => section.id === 'appearance')!.rows;
-    const canvasRow = appearance.find((row) => row.id === 'spotify_canvas_background')!;
-    expect(canvasRow.subrow).toBe(true);
-    expect(canvasRow.control).toMatchObject({ kind: 'toggle', checked: true });
-    if (canvasRow.control?.kind === 'toggle') canvasRow.control.onChange(false);
-    expect(ctx.change).toHaveBeenCalledWith({ spotifyCanvasBackground: false });
+    const canvasMode = appearance.find((row) => row.id === 'spotify_canvas_mode')!;
+    expect(canvasMode.subrow).toBe(true);
+    expect(canvasMode.control).toMatchObject({ kind: 'select', value: 'fallback' });
+    if (canvasMode.control?.kind === 'select') {
+      canvasMode.control.onChange('off');
+      expect(ctx.change).toHaveBeenLastCalledWith({
+        spotifyCanvasBackground: false,
+        canvasWithAnimatedCover: false,
+        prioritizeSpotifyCanvas: false,
+      });
+      canvasMode.control.onChange('both');
+      expect(ctx.change).toHaveBeenLastCalledWith({
+        spotifyCanvasBackground: true,
+        canvasWithAnimatedCover: true,
+        prioritizeSpotifyCanvas: false,
+      });
+    }
 
     ctx.p = validatePreferences({ spotifyCanvasBackground: false });
-    const visibleIds = visible(ctx).map((row) => row.id);
-    expect(visibleIds).toContain('spotify_canvas_background');
-    expect(visibleIds).not.toContain('canvas_with_animated_cover');
-    expect(visibleIds).not.toContain('prioritize_spotify_canvas');
-    expect(visibleIds).not.toContain('integrate_spotify_canvas');
-  });
-  it('offers simultaneous Spotify Canvas and animated cover art in Appearance', () => {
-    const ctx = context();
-    const appearance = settingsSections(ctx).find((section) => section.id === 'appearance')!.rows;
-    const bothRow = appearance.find((row) => row.id === 'canvas_with_animated_cover')!;
-    const prioritizeRow = appearance.find((row) => row.id === 'prioritize_spotify_canvas')!;
-    expect(bothRow.subrow).toBe(true);
-    expect(bothRow.control).toMatchObject({ kind: 'toggle', checked: false });
-    expect(prioritizeRow.control).toMatchObject({
-      kind: 'toggle',
-      checked: false,
-      disabled: false,
-    });
-    if (bothRow.control?.kind === 'toggle') bothRow.control.onChange(true);
-    expect(ctx.change).toHaveBeenCalledWith({ canvasWithAnimatedCover: true });
+    expect(visible(ctx).map((row) => row.id)).not.toContain('integrate_spotify_canvas');
 
-    ctx.p = validatePreferences({ canvasWithAnimatedCover: true, prioritizeSpotifyCanvas: true });
-    const updated = settingsSections(ctx).find((section) => section.id === 'appearance')!.rows;
-    const disabledPrioritize = updated.find((row) => row.id === 'prioritize_spotify_canvas')!;
-    expect(disabledPrioritize.control).toMatchObject({
-      kind: 'toggle',
-      checked: true,
-      disabled: true,
-    });
-    expect(visible(ctx, 'apple').some((row) => row.id === 'canvas_with_animated_cover')).toBe(true);
+    const glassStyle = appearance.find((row) => row.id === 'glass_style')!;
+    expect(glassStyle.control).toMatchObject({ kind: 'select', value: 'frosted' });
+    if (glassStyle.control?.kind === 'select') {
+      glassStyle.control.onChange('liquid');
+      expect(ctx.change).toHaveBeenLastCalledWith({
+        reduceDynamicBlur: false,
+        liquidGlass: true,
+        glassPerformance: false,
+      });
+      glassStyle.control.onChange('light');
+      expect(ctx.change).toHaveBeenLastCalledWith({
+        reduceDynamicBlur: false,
+        liquidGlass: false,
+        glassPerformance: true,
+      });
+      glassStyle.control.onChange('solid');
+      expect(ctx.change).toHaveBeenLastCalledWith({
+        reduceDynamicBlur: true,
+        liquidGlass: false,
+        glassPerformance: false,
+      });
+    }
+
+    ctx.p = validatePreferences({ windowBackdrop: 'MICA', liquidGlass: true });
+    expect(visible(ctx).find((row) => row.id === 'window_backdrop')?.detail).toContain(
+      'Liquid Glass',
+    );
+    expect(visible(ctx).some((row) => row.id === 'window_backdrop_app_background')).toBe(false);
+
+    ctx.p = validatePreferences({ windowBackdrop: 'MICA', liquidGlass: false });
+    expect(visible(ctx).some((row) => row.id === 'window_backdrop_app_background')).toBe(true);
+    expect(visible(ctx, 'apple').some((row) => row.id === 'spotify_canvas_mode')).toBe(true);
   });
   it('searches group names, detail and account keywords without resurrecting hidden rows', () => {
     const ctx = context();
-    expect(visible(ctx, '  SCROBBLING  ').map((r) => r.id)).toEqual(['account_integrations']);
+    expect(visible(ctx, '  SCROBBLING  ').map((r) => r.id)).toEqual([
+      'account_integrations',
+      'scrobbling_settings',
+    ]);
+    for (const id of [
+      'discord_presence',
+      'youtube_premium_audio',
+      'scrobbling_settings',
+      'spotify_account',
+    ]) {
+      expect(visible(ctx).some((r) => r.id === id)).toBe(false);
+    }
+    expect(visible(ctx, 'discord preview').map((r) => r.id)).toContain('discord_presence');
+    expect(visible(ctx, 'youtube premium').map((r) => r.id)).toContain('youtube_premium_audio');
+    expect(visible(ctx, 'spotify').map((r) => r.id)).toContain('spotify_account');
+    expect(visible(ctx, 'glass solid').map((r) => r.id)).toContain('glass_style');
+    expect(visible(ctx, 'equalizer bass').map((r) => r.id)).toContain('equalizer');
     expect(visible(ctx, 'quality').some((r) => r.id === 'on_wifi')).toBe(true);
     expect(visible(ctx, 'metered by the OS').map((r) => r.id)).toEqual(['on_mobile_data']);
     expect(visible(ctx).find((r) => r.id === 'on_mobile_data')?.title).toBe('Metered');
     expect(visible(ctx).some((r) => r.id === 'connection-profile')).toBe(false);
     expect(visible(ctx, 'swipe')).toEqual([]);
     expect(visible(ctx, 'no-such-setting')).toEqual([]);
+
+    ctx.p = validatePreferences({ animatedCoverArt: false });
+    expect(visible(ctx, 'spotify').map((r) => r.id)).toContain('animated_cover_art');
   });
   it('maps unlimited cache size back to the persisted sentinel', () => {
     const ctx = context();

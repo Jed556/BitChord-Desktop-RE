@@ -57,6 +57,7 @@ async fn session_window(app: &tauri::AppHandle, refresh: bool) -> Result<(), Str
     .user_agent(USER_AGENT)
     .visible(false)
     .skip_taskbar(true)
+    .additional_browser_args(crate::WEBVIEW_BROWSER_ARGS)
     .data_directory(paths.profile.clone())
     .data_store_identifier(crate::PROFILE_ID)
     .initialization_script(SPOTIFY_HOOK)

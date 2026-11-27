@@ -78,19 +78,6 @@ export function startDesktopRuntime() {
   const apply = () => {
     const p = preferences(),
       root = document.documentElement;
-    for (const key of [
-      'reduceAnimation',
-      'reduceDynamicBlur',
-      'liquidGlass',
-      'fullBleedArtwork',
-      'legacyMeshGradient',
-      'playerTheme',
-      'disableBlendEffects',
-      'hideVolumeBar',
-      'hideSongStatus',
-      'lyricsBlur',
-    ] as const)
-      root.dataset[key] = String(p[key]);
     root.dataset.windowBackdropAppBackground = String(p.windowBackdropAppBackground);
     root.lang = effectiveLanguage();
     const metered = usePlatformStatus.getState().status.metered;

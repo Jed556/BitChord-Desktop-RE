@@ -224,7 +224,7 @@
     </a>
   </div>{/if}
 {#if !loading || !['album', 'artist'].includes(kind)}<div class="detail-heading">
-    {#if header?.artwork}<Artwork url={header.artwork} title={header.title} />{/if}
+    {#if header?.artwork}<Artwork url={header.artwork} title={header.title} size={226} maxPixels={226} />{/if}
     <div class="detail-heading-content">
       {#if kind !== 'library'}<p class="eyebrow">{kind === 'liked' ? 'Your library' : kind}</p>{/if}
       <h1>
@@ -273,7 +273,7 @@
           oncontextmenu={(event) => openGridContextMenu(event, item)}
         >
           <div class:round={circularGrid} class="relative w-full aspect-square">
-            <Artwork url={item.thumbnail} title="" size={220} />
+            <Artwork url={item.thumbnail} title="" size={160} maxPixels={226} />
           </div>
           <div class="mt-2 flex min-w-0 w-full flex-col gap-px">
             <span class="truncate type-callout">{item.title}</span>

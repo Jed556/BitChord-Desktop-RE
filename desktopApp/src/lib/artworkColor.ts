@@ -10,7 +10,11 @@ export interface ArtworkColor {
 }
 
 type ColorEntry = { promise: Promise<ArtworkColor>; value?: ArtworkColor };
-const cache = new LruCache<string, ColorEntry>(256);
+const cache = new LruCache<string, ColorEntry>(64);
+
+export function clearArtworkColorCache(): void {
+  cache.clear();
+}
 
 /**
  * The artwork's average colour, drawn from a tiny copy of it on a canvas.

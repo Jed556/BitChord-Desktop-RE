@@ -1,4 +1,4 @@
-import { preferences } from './preferences';
+import { preferences, useDesktopPreferences } from './preferences';
 import { getAudio, usePlayer } from '@/state/player';
 export interface QuietRange {
   start: number;
@@ -28,8 +28,34 @@ export function quietRanges(channels: Float32Array[], sampleRate: number): Quiet
 export function startSilenceSkipping() {
   let id: string | null = null,
     controller: AbortController | null = null,
-    ranges: QuietRange[] = [];
+    ranges: QuietRange[] = [],
+    interval: ReturnType<typeof setInterval> | null = null;
   const known = new Map<string, QuietRange[]>();
+
+  const checkSilence = () => {
+    const state = usePlayer.getState();
+    const audio = getAudio();
+    if (!preferences().skipSilence || !audio || audio.paused || state.mixing) return;
+    const range = ranges.find((r) => audio.currentTime >= r.start && audio.currentTime < r.end - 0.1);
+    if (range) state.seek(range.end);
+  };
+
+  const syncTimer = () => {
+    const state = usePlayer.getState();
+    const audio = getAudio();
+    const active =
+      preferences().skipSilence &&
+      ranges.length > 0 &&
+      !state.mixing &&
+      Boolean(audio && !audio.paused);
+    if (active) {
+      if (interval === null) interval = setInterval(checkSilence, 80);
+    } else if (interval !== null) {
+      clearInterval(interval);
+      interval = null;
+    }
+  };
+
   const update = () => {
     const state = usePlayer.getState();
     const next = state.nowPlaying?.videoId ?? null;
@@ -37,13 +63,18 @@ export function startSilenceSkipping() {
       controller?.abort();
       id = null;
       ranges = [];
+      syncTimer();
       return;
     }
-    if (next === id) return;
+    if (next === id) {
+      syncTimer();
+      return;
+    }
     id = next;
     controller?.abort();
     controller = new AbortController();
     ranges = known.get(next) ?? [];
+    syncTimer();
     if (known.has(next)) return;
     const signal = controller.signal;
     void import('@/playback/automix/fetchAudio')
@@ -59,27 +90,23 @@ export function startSilenceSkipping() {
         );
         known.set(next, answer);
         if (known.size > 8) known.delete(known.keys().next().value!);
-        if (id === next) ranges = answer;
+        if (id === next) {
+          ranges = answer;
+          syncTimer();
+        }
       })
       .catch(() => {});
   };
-  const off = usePlayer.subscribe(update);
-  let lastSetting = preferences().skipSilence;
-  const interval = setInterval(() => {
-    if (lastSetting !== preferences().skipSilence) {
-      lastSetting = preferences().skipSilence;
-      update();
-    }
-    const state = usePlayer.getState();
-    const audio = getAudio();
-    if (!preferences().skipSilence || !audio || audio.paused || state.mixing) return;
-    const range = ranges.find((r) => audio.currentTime >= r.start && audio.currentTime < r.end - 0.1);
-    if (range) state.seek(range.end);
-  }, 80);
+  const offPlayer = usePlayer.subscribe(update);
+  const offPrefs = useDesktopPreferences.subscribe(update);
   update();
   return () => {
-    off();
-    clearInterval(interval);
+    offPlayer();
+    offPrefs();
+    if (interval !== null) {
+      clearInterval(interval);
+      interval = null;
+    }
     controller?.abort();
   };
 }

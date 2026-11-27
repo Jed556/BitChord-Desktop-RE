@@ -35,6 +35,7 @@ export function scrollFade(
   if (!enabled) return;
   let frame = 0;
   let disposed = false;
+  let lastMaskKey = '';
   const properties = [
     'mask-image',
     'mask-size',
@@ -59,12 +60,14 @@ export function scrollFade(
       ] as const,
   );
 
-  const restore = () =>
+  const restore = () => {
+    lastMaskKey = '';
     previous.forEach(([property, value, priority]) =>
       value
         ? element.style.setProperty(property, value, priority)
         : element.style.removeProperty(property),
     );
+  };
   const update = () => {
     frame = 0;
     const state = scrollFadeState(
@@ -93,6 +96,9 @@ export function scrollFade(
       scrollbar > 0 ? `calc(100% - ${scrollbar}px) 100%, ${scrollbar}px 100%` : '100% 100%';
     const position =
       scrollbar > 0 ? (leftScrollbar ? 'right top, left top' : 'left top, right top') : 'left top';
+    const maskKey = `${image}|${size}|${position}`;
+    if (maskKey === lastMaskKey) return;
+    lastMaskKey = maskKey;
     // Black here is mask alpha, never painted content. The background stays
     // outside this transparent viewport, including artwork tints and Mica/Acrylic.
     for (const prefix of ['', '-webkit-']) {
@@ -119,7 +125,7 @@ export function scrollFade(
     schedule();
   });
   observeContent();
-  mutations.observe(element, { childList: true, subtree: true, characterData: true });
+  mutations.observe(element, { childList: true });
   element.addEventListener('scroll', schedule, { passive: true });
   element.addEventListener('load', schedule, true);
   void document.fonts?.ready.then(schedule);

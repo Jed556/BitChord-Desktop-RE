@@ -1,5 +1,7 @@
 <script lang="ts">
   import { useDocumentVisible } from '@/lib/documentVisibility.svelte';
+  import { useWindowMemory } from '@/lib/memoryManager';
+  import { readableStore } from '@/lib/reactivity.svelte';
 
   let {
     motion,
@@ -20,7 +22,9 @@
   // loop position and selected fallback until the actual source URL changes.
   const url = $derived(motion.url);
   const visible = useDocumentVisible();
-  const animate = $derived(playing && visible.current);
+  const windowMemory = readableStore(useWindowMemory);
+  const suspended = $derived($windowMemory.imagesSuspended);
+  const animate = $derived(playing && visible.current && !suspended);
 
   const nativeHls = () =>
     typeof document !== 'undefined' &&
@@ -37,7 +41,10 @@
 
   $effect(() => {
     const el = videoEl;
-    if (!el) return;
+    if (!el || suspended) {
+      ready = false;
+      return;
+    }
 
     const retry = () => {
       if (motion.fallbackUrl && currentUrl !== motion.fallbackUrl) {
@@ -76,6 +83,8 @@
       hlsInstance = new Hls({
         capLevelToPlayerSize: true,
         maxBufferLength: 10,
+        maxMaxBufferLength: 15,
+        backBufferLength: 0,
         enableWorker: true,
       });
       hlsInstance.on(Hls.Events.ERROR, (_, data) => {

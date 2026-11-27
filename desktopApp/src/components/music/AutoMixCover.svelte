@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { sizedArtwork } from '@/lib/artwork';
   import { usePlayer } from '@/state/player';
   import { useDesktopPreferences } from '@/desktop/preferences';
@@ -57,7 +57,8 @@
   );
 
   const matchedVisual = $derived.by((): AutoMixVisualState | null => {
-    if (!visual || visual.phase !== 'mixing' || visual.generation <= skipThrough) return null;
+    if (!visual || (visual.phase !== 'mixing' && visual.phase !== 'completed')) return null;
+    if (visual.generation <= skipThrough) return null;
     if (
       !autoMixVisualFeed.isAllowed(
         visual,
@@ -119,6 +120,7 @@
 
   const currentProgress = $derived.by(() => {
     if (!matchedVisual) return 1;
+    if (matchedVisual.phase === 'completed') return 1;
     const sampled = matchedVisual.artworkProgress;
     const framed =
       frameProgress && frameProgress.generation === matchedVisual.generation
@@ -127,21 +129,70 @@
     return Math.max(sampled, framed);
   });
 
-  const dissolveActive = $derived(Boolean(matchedVisual && currentProgress < 1));
-  const eased = $derived(revealProgress(currentProgress));
-  const blurPx = $derived(blur && !reduced ? blurRadiusPx(eased) : 0);
+  const plainUrl = $derived(
+    artworkUrl
+      ? mini
+        ? sizedArtwork(artworkUrl, pixelSize, 1, 226)
+        : sizedArtwork(artworkUrl, pixelSize, 1)
+      : null,
+  );
+  const candidateLowRes = $derived(
+    !mini && artworkUrl ? sizedArtwork(artworkUrl, 64, 1, 226) : null,
+  );
+  const lowResUrl = $derived(
+    candidateLowRes && candidateLowRes !== plainUrl ? candidateLowRes : null,
+  );
+
+  let plainImgEl = $state<HTMLImageElement | null>(null);
+  let loadedPlainUrl = $state<string | null>(null);
+  let erroredPlainUrl = $state<string | null>(null);
+  let fadeDoneUrl = $state<string | null>(null);
+  let instantPlainUrl = $state<string | null>(null);
+
+  const plainLoaded = $derived(Boolean(plainUrl && loadedPlainUrl === plainUrl));
+  const plainErrored = $derived(Boolean(plainUrl && erroredPlainUrl === plainUrl));
+  const isInstant = $derived(Boolean(plainUrl && instantPlainUrl === plainUrl));
+
+  $effect(() => {
+    const url = plainUrl;
+    const el = plainImgEl;
+    if (!url || !el) return;
+    if (el.complete && el.naturalWidth > 0) {
+      loadedPlainUrl = url;
+      erroredPlainUrl = null;
+      fadeDoneUrl = url;
+      instantPlainUrl = url;
+    } else if (untrack(() => instantPlainUrl !== null && instantPlainUrl !== url)) {
+      instantPlainUrl = null;
+    }
+  });
+
+  $effect(() => {
+    const url = plainUrl;
+    if (!url || loadedPlainUrl !== url || fadeDoneUrl === url) return;
+    if (reduced || !lowResUrl || instantPlainUrl === url) {
+      fadeDoneUrl = url;
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (loadedPlainUrl === url) fadeDoneUrl = url;
+    }, 260);
+    return () => clearTimeout(timer);
+  });
 
   const outgoingSizedUrl = $derived(
     matchedVisual?.outgoing.artworkUrl
-      ? sizedArtwork(matchedVisual.outgoing.artworkUrl, pixelSize, 1)
+      ? mini
+        ? sizedArtwork(matchedVisual.outgoing.artworkUrl, pixelSize, 1, 226)
+        : sizedArtwork(matchedVisual.outgoing.artworkUrl, pixelSize, 1)
       : null,
   );
   const incomingSizedUrl = $derived(
     matchedVisual?.incoming.artworkUrl
-      ? sizedArtwork(matchedVisual.incoming.artworkUrl, pixelSize, 1)
-      : artworkUrl
-        ? sizedArtwork(artworkUrl, pixelSize, 1)
-        : null,
+      ? mini
+        ? sizedArtwork(matchedVisual.incoming.artworkUrl, pixelSize, 1, 226)
+        : sizedArtwork(matchedVisual.incoming.artworkUrl, pixelSize, 1)
+      : plainUrl,
   );
 
   let canvasEl = $state<HTMLCanvasElement | null>(null);
@@ -151,6 +202,45 @@
   const canvasSupported =
     typeof document !== 'undefined' &&
     Boolean(document.createElement('canvas').getContext?.('2d'));
+
+  const incomingImgReady = $derived(
+    Boolean(incomingImg && incomingSizedUrl && incomingReadyUrl === incomingSizedUrl),
+  );
+
+  // Keep the final revealed dissolve frame mounted only while the underlying
+  // destination <img> finishes decoding, preventing a 1-frame flash at handoff.
+  let holdTimedOut = $state(false);
+  const holdRelease = $derived(
+    Boolean(
+      matchedVisual &&
+        currentProgress >= 1 &&
+        incomingImgReady &&
+        plainUrl &&
+        !plainLoaded &&
+        !plainErrored &&
+        !holdTimedOut,
+    ),
+  );
+
+  $effect(() => {
+    const holding = holdRelease;
+    if (!holding) {
+      holdTimedOut = false;
+      return;
+    }
+    const timer = setTimeout(() => {
+      holdTimedOut = true;
+    }, 450);
+    return () => clearTimeout(timer);
+  });
+
+  const dissolveActive = $derived(
+    Boolean(
+      matchedVisual && ((matchedVisual.phase === 'mixing' && currentProgress < 1) || holdRelease),
+    ),
+  );
+  const eased = $derived(revealProgress(currentProgress));
+  const blurPx = $derived(blur && !reduced ? blurRadiusPx(eased) : 0);
 
   $effect(() => {
     const url = dissolveActive ? incomingSizedUrl : null;
@@ -182,10 +272,6 @@
       live = false;
     };
   });
-
-  const incomingImgReady = $derived(
-    Boolean(incomingImg && incomingSizedUrl && incomingReadyUrl === incomingSizedUrl),
-  );
 
   let cachedFieldGen = -1;
   let cachedField: Float32Array | null = null;
@@ -257,7 +343,6 @@
     onDissolveActiveChange?.(false);
   });
 
-  const plainUrl = $derived(artworkUrl ? sizedArtwork(artworkUrl, pixelSize, 1) : null);
   const revealStyle = $derived(
     blurPx > 0.1
       ? `filter: blur(${blurPx.toFixed(2)}px); transform: scale(${(1 + blurPx * 0.004).toFixed(4)});`
@@ -265,12 +350,56 @@
   );
 </script>
 
+{#if plainUrl}
+  {#if lowResUrl && fadeDoneUrl !== plainUrl && !plainErrored}
+    <img
+      src={lowResUrl}
+      alt=""
+      aria-hidden="true"
+      referrerpolicy="no-referrer"
+      decoding="sync"
+      draggable="false"
+      class={`${imgClass} automix-lowres-img`}
+      style={imgStyle}
+      data-automix-lowres
+    />
+  {/if}
+  <img
+    bind:this={plainImgEl}
+    src={plainUrl}
+    {alt}
+    referrerpolicy="no-referrer"
+    decoding={dissolveActive ? 'sync' : 'async'}
+    draggable="false"
+    class={`${imgClass} automix-plain-img`}
+    style={imgStyle}
+    style:opacity={!lowResUrl || plainLoaded ? 1 : 0}
+    style:transition={lowResUrl && !isInstant && !reduced ? 'opacity 220ms ease-out' : 'none'}
+    data-automix-plain
+    data-loaded={plainLoaded ? 'true' : undefined}
+    data-instant={isInstant ? 'true' : undefined}
+    onload={() => {
+      loadedPlainUrl = plainUrl;
+      erroredPlainUrl = null;
+      if (reduced || !lowResUrl) fadeDoneUrl = plainUrl;
+    }}
+    onerror={() => {
+      erroredPlainUrl = plainUrl;
+    }}
+    ontransitionend={(event) => {
+      if (event.propertyName === 'opacity' && loadedPlainUrl === plainUrl) {
+        fadeDoneUrl = plainUrl;
+      }
+    }}
+  />
+{/if}
+
 {#if dissolveActive && outgoingSizedUrl && incomingSizedUrl}
   <img
     src={outgoingSizedUrl}
     alt=""
     referrerpolicy="no-referrer"
-    decoding="async"
+    decoding="sync"
     draggable="false"
     class="automix-cover-layer"
     data-automix-outgoing
@@ -297,14 +426,4 @@
       style:transform={blurPx > 0.1 ? `scale(${(1 + blurPx * 0.004).toFixed(4)})` : undefined}
     />
   {/if}
-{:else if plainUrl}
-  <img
-    src={plainUrl}
-    {alt}
-    referrerpolicy="no-referrer"
-    decoding="async"
-    draggable="false"
-    class={imgClass}
-    style={imgStyle}
-  />
 {/if}

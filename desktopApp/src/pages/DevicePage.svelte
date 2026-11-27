@@ -167,7 +167,7 @@
         class="flex items-center gap-3 rounded-lg border border-divider bg-quinary/40 px-3 py-2.5"
       >
         <div class="size-10 shrink-0">
-          <Artwork url={job.track.thumbnail} title={job.track.title} size={80} />
+          <Artwork url={job.track.thumbnail} title={job.track.title} size={40} maxPixels={120} />
         </div>
         <div class="min-w-0 flex-1">
           <div class="truncate type-callout font-medium">{job.track.title}</div>

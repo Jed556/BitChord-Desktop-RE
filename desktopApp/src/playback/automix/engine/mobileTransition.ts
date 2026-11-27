@@ -132,6 +132,8 @@ export function scheduleMobileTransition(
   to.resetSweep();
   from.eq.reset();
   from.resetSweep();
+  from.engageFilters?.();
+  to.engageFilters?.();
   to.playAt({ ctxTime: t0, trackTime: cue, rate: baseRate * plan.rate });
   const echo = plan.echo > 0 ? from.prepareEcho(plan.echo / baseRate) : null;
   const N = 257;

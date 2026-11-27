@@ -43,23 +43,25 @@
 
   .playing-bar {
     width: 3px;
+    height: 14px;
     border-radius: 2px;
     background-color: #ffffff;
-    will-change: height;
+    transform-origin: bottom;
+    will-change: transform;
   }
 
   .playing-bar:nth-child(1) {
-    height: 5.3px;
+    transform: scaleY(0.3786);
     animation: search-playing-bar-1 520ms ease-in-out infinite alternate;
   }
 
   .playing-bar:nth-child(2) {
-    height: 10.9px;
+    transform: scaleY(0.7786);
     animation: search-playing-bar-2 650ms ease-in-out infinite alternate;
   }
 
   .playing-bar:nth-child(3) {
-    height: 7.3px;
+    transform: scaleY(0.5214);
     animation: search-playing-bar-3 780ms ease-in-out infinite alternate;
   }
 
@@ -69,28 +71,28 @@
 
   @keyframes search-playing-bar-1 {
     0% {
-      height: 5.3px;
+      transform: scaleY(0.3786);
     }
     100% {
-      height: 14px;
+      transform: scaleY(1);
     }
   }
 
   @keyframes search-playing-bar-2 {
     0% {
-      height: 10.9px;
+      transform: scaleY(0.7786);
     }
     100% {
-      height: 14px;
+      transform: scaleY(1);
     }
   }
 
   @keyframes search-playing-bar-3 {
     0% {
-      height: 7.3px;
+      transform: scaleY(0.5214);
     }
     100% {
-      height: 14px;
+      transform: scaleY(1);
     }
   }
 

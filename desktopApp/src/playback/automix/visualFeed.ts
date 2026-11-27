@@ -230,7 +230,17 @@ function preloadUrl(url: string): void {
   img.decoding = 'async';
   img.src = url;
   retainedPreloads.push(img);
-  if (retainedPreloads.length > 6) retainedPreloads.shift();
+  while (retainedPreloads.length > 2) {
+    const dropped = retainedPreloads.shift();
+    if (dropped) dropped.src = '';
+  }
+}
+
+function clearRetainedPreloads(): void {
+  while (retainedPreloads.length > 0) {
+    const img = retainedPreloads.pop();
+    if (img) img.src = '';
+  }
 }
 
 function pending(generation: number | null | undefined): AutoMixVisualState | null {
@@ -269,7 +279,7 @@ export const autoMixVisualFeed = {
     armedAtMs = performance.now();
     if (incoming.artworkUrl) {
       const large = sizedArtwork(incoming.artworkUrl, 540, 1);
-      const mini = sizedArtwork(incoming.artworkUrl, 64, 1);
+      const mini = sizedArtwork(incoming.artworkUrl, 64, 1, 226);
       preloadUrl(large);
       if (mini !== large) preloadUrl(mini);
     }
@@ -375,6 +385,7 @@ export const autoMixVisualFeed = {
       autoMixVisualFeed.cancel(previous.generation);
       return;
     }
+    clearRetainedPreloads();
     useAutoMixVisual.setState((store) => ({
       ...store,
       state: {
@@ -389,6 +400,7 @@ export const autoMixVisualFeed = {
   cancel(generation: number | null = useAutoMixVisual.getState().state?.generation ?? null): void {
     const previous = pending(generation);
     if (!previous) return;
+    clearRetainedPreloads();
     useAutoMixVisual.setState((store) => ({
       ...store,
       state: {
@@ -399,6 +411,10 @@ export const autoMixVisualFeed = {
         sampledAtMs: performance.now(),
       },
     }));
+  },
+
+  releasePreloads(): void {
+    clearRetainedPreloads();
   },
 
   notePreferenceToggle(kind: 'main' | 'mini', _enabled: boolean): void {
@@ -427,7 +443,7 @@ export const autoMixVisualFeed = {
     nextGeneration = 0;
     armedAtMs = 0;
     audioClockReader = null;
-    retainedPreloads.length = 0;
+    clearRetainedPreloads();
     useAutoMixVisual.setState({ state: null, skipArtworkThrough: 0, skipMiniThrough: 0 });
   },
 };

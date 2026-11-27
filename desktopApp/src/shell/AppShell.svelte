@@ -26,6 +26,7 @@
   import { startPartySync } from '@/party/partySync';
   import { initializeGlassAppearance, liquidGlass } from '@/desktop/glass';
   import { finishStartup, loadStartupResources, updateStartup } from '@/desktop/startup';
+  import { startMemoryManager } from '@/lib/memoryManager';
   import OnboardingScreen from '@/onboarding/OnboardingScreen.svelte';
   import { initOnboarding, useOnboarding } from '@/onboarding/state';
   const ui = readableStore(useUi);
@@ -53,14 +54,9 @@
     for (const key of [
       'reduceAnimation',
       'reduceDynamicBlur',
-      'liquidGlass',
-      'fullBleedArtwork',
-      'legacyMeshGradient',
-      'playerTheme',
       'disableBlendEffects',
       'hideVolumeBar',
       'hideSongStatus',
-      'lyricsBlur',
     ] as const)
       document.documentElement.dataset[key] = String(p[key]);
   });
@@ -71,6 +67,7 @@
     updateStartup('Applying appearance…', 36);
     const cleanup = [
       () => document.removeEventListener('contextmenu', preventContextMenu),
+      startMemoryManager(),
       startRouter(),
       initializeTheme(),
       initializeGlassAppearance(),
@@ -119,12 +116,18 @@
   useKeyboardShortcuts(() => !settingUp);
 </script>
 
-<div class="desktop-frame grid h-full grid-rows-[minmax(0,1fr)_auto]">
+<div
+  class="desktop-frame grid h-full grid-rows-[minmax(0,1fr)_auto]"
+  data-onboarding={settingUp || undefined}
+>
   <Titlebar />
   {#if settingUp}
     <OnboardingScreen />
   {:else}
-    <div class="relative min-h-0 overflow-hidden">
+    <div
+      class="desktop-shell-underlay relative min-h-0 overflow-hidden"
+      data-covered={$ui.fullScreen || undefined}
+    >
       <Sidebar />
       <header
         use:liquidGlass={false}

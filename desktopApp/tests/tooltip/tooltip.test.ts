@@ -307,4 +307,21 @@ describe('AutoMIDIPlayer tooltip host', () => {
     expect(show).toHaveBeenCalledTimes(1);
     expect(useTooltipStore.getState().isVisible).toBe(true);
   });
+
+  it('releases clicked and active control references when a clicked element unmounts', async () => {
+    const first = button('Transient action');
+    const second = button('Remaining action', 200);
+    start();
+    hover(first);
+    await settle(150);
+    first.click();
+    first.remove();
+    await settle(20);
+    expect((tooltipManager as unknown as { clickSuppressedTarget: HTMLElement | null }).clickSuppressedTarget).toBeNull();
+    expect((tooltipManager as unknown as { activeGlobalTarget: HTMLElement | null }).activeGlobalTarget).toBeNull();
+    hover(second);
+    await settle(150);
+    expect(useTooltipStore.getState().isVisible).toBe(true);
+    expect(document.querySelector('.bitchord-tooltip-label')?.textContent).toBe('Remaining action');
+  });
 });

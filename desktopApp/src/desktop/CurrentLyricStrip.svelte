@@ -12,6 +12,7 @@
   import type { LyricLine } from '@/lyrics/model';
   import type { LyricsResult } from '@/lyrics/repository';
   import { readableStore } from '@/lib/reactivity.svelte';
+  import { useDocumentVisible } from '@/lib/documentVisibility.svelte';
 
   import {
     buildSweptUnits,
@@ -26,6 +27,7 @@
   const playerStore = readableStore(usePlayer);
   const preferencesStore = readableStore(useDesktopPreferences);
   const translationStore = readableStore(useLyricsTranslationStore);
+  const docVisible = useDocumentVisible();
 
   const lyrics = useLyrics();
 
@@ -36,6 +38,7 @@
     isTimed: boolean;
     isFinished?: boolean;
     isActive?: boolean;
+    lastBgSize?: string;
   }
 
   let units = $state<SweptUnit[]>([]);
@@ -115,21 +118,26 @@
       el.classList.add('is-untimed');
     } else if (currentSongMs >= unit.endMs) {
       reg.isFinished = true;
+      reg.lastBgSize = '100% 100%';
       el.style.backgroundSize = '100% 100%';
       el.classList.add('finished');
     } else if (currentSongMs < unit.startMs) {
       reg.isFinished = false;
+      reg.lastBgSize = '0% 100%';
       el.style.backgroundSize = '0% 100%';
       el.classList.remove('finished', 'active');
     } else {
       reg.isActive = true;
       el.classList.add('active');
       if (isReduced) {
+        reg.lastBgSize = '100% 100%';
         el.style.backgroundSize = '100% 100%';
       } else {
         const span = Math.max(1, unit.endMs - unit.startMs);
         const progress = Math.min(1, Math.max(0, (currentSongMs - unit.startMs) / span));
-        el.style.backgroundSize = `calc(${(progress * 100).toFixed(2)}% + ${(progress * 6).toFixed(1)}px) 100%`;
+        const nextBgSize = `calc(${(progress * 100).toFixed(2)}% + ${(progress * 6).toFixed(1)}px) 100%`;
+        reg.lastBgSize = nextBgSize;
+        el.style.backgroundSize = nextBgSize;
       }
     }
 
@@ -158,7 +166,10 @@
         if (!u.isFinished) {
           u.isFinished = true;
           u.isActive = false;
-          u.el.style.backgroundSize = '100% 100%';
+          if (u.lastBgSize !== '100% 100%') {
+            u.lastBgSize = '100% 100%';
+            u.el.style.backgroundSize = '100% 100%';
+          }
           u.el.classList.add('finished');
           u.el.classList.remove('active');
         }
@@ -166,7 +177,10 @@
         if (u.isFinished || u.isActive) {
           u.isFinished = false;
           u.isActive = false;
-          u.el.style.backgroundSize = '0% 100%';
+          if (u.lastBgSize !== '0% 100%') {
+            u.lastBgSize = '0% 100%';
+            u.el.style.backgroundSize = '0% 100%';
+          }
           u.el.classList.remove('finished', 'active');
         }
       } else {
@@ -176,12 +190,16 @@
           u.el.classList.add('active');
           u.el.classList.remove('finished');
         }
-        if (isReduced) {
-          u.el.style.backgroundSize = '100% 100%';
-        } else {
-          const span = Math.max(1, u.endMs - u.startMs);
-          const progress = Math.min(1, Math.max(0, (songMs - u.startMs) / span));
-          u.el.style.backgroundSize = `calc(${(progress * 100).toFixed(2)}% + ${(progress * 6).toFixed(1)}px) 100%`;
+        const nextBgSize = isReduced
+          ? '100% 100%'
+          : (() => {
+              const span = Math.max(1, u.endMs - u.startMs);
+              const progress = Math.min(1, Math.max(0, (songMs - u.startMs) / span));
+              return `calc(${(progress * 100).toFixed(2)}% + ${(progress * 6).toFixed(1)}px) 100%`;
+            })();
+        if (nextBgSize !== u.lastBgSize) {
+          u.lastBgSize = nextBgSize;
+          u.el.style.backgroundSize = nextBgSize;
         }
       }
     }
@@ -224,11 +242,34 @@
     void $translationStore.mode;
     void $translationStore.translations;
     void $translationStore.romanizations;
+    const visible = docVisible.current;
     const audio = getAudio();
     const clock = new LyricClock((getPlayhead()?.sec ?? audio?.currentTime ?? 0) * 1000);
     let frame = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     let discontinuity = 0;
     let lastSec = audio?.currentTime ?? 0;
+    let lastTickMs = -Infinity;
+
+    const cancelLoop = () => {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const scheduleLoop = () => {
+      if (!visible) return;
+      const delay = activeSlot.kind === 'lyric' ? 33 : 150;
+      timer = setTimeout(() => {
+        timer = null;
+        frame = requestAnimationFrame(tickFrame);
+      }, delay);
+    };
 
     const checkLine = (songMs: number) => {
       const mode = $translationStore.mode;
@@ -298,30 +339,33 @@
     untrack(() => checkLine(currentSongMs));
 
     const tickFrame = () => {
+      frame = 0;
       const now = performance.now();
-      let sec = 0;
-      if (mixing) {
-        sec = getPlayhead()?.sec ?? audio?.currentTime ?? lastSec;
-        if (sec < lastSec - 0.15 || sec > lastSec + 1) discontinuity++;
-        lastSec = sec;
-      } else if (audio) {
-        sec = audio.currentTime;
-      } else {
-        sec = getPlayhead()?.sec ?? lastSec;
+      if (now - lastTickMs >= 24) {
+        lastTickMs = now;
+        let sec = 0;
+        if (mixing) {
+          sec = getPlayhead()?.sec ?? audio?.currentTime ?? lastSec;
+          if (sec < lastSec - 0.15 || sec > lastSec + 1) discontinuity++;
+          lastSec = sec;
+        } else if (audio) {
+          sec = audio.currentTime;
+        } else {
+          sec = getPlayhead()?.sec ?? lastSec;
+        }
+
+        const raw = clock.frame(now, Math.trunc(sec * 1000), now, discontinuity);
+        const songMs = Math.max(0, raw - preferences().lyricsOffsetMs);
+        lastSongMs = songMs;
+
+        checkLine(songMs);
+        updateUnitsSweep(songMs);
       }
-
-      const raw = clock.frame(now, Math.trunc(sec * 1000), now, discontinuity);
-      const songMs = Math.max(0, raw - preferences().lyricsOffsetMs);
-      lastSongMs = songMs;
-
-      checkLine(songMs);
-      updateUnitsSweep(songMs);
-
-      frame = requestAnimationFrame(tickFrame);
+      scheduleLoop();
     };
 
     const hold = () => {
-      cancelAnimationFrame(frame);
+      cancelLoop();
       const sec = audio?.currentTime ?? getPlayhead()?.sec ?? 0;
       const ms = sec * 1000;
       clock.hold(ms, performance.now());
@@ -332,15 +376,18 @@
     };
 
     const resume = () => {
-      cancelAnimationFrame(frame);
+      cancelLoop();
       clock.restart();
-      frame = requestAnimationFrame(tickFrame);
+      lastTickMs = -Infinity;
+      if (visible) frame = requestAnimationFrame(tickFrame);
     };
 
     const onSeeking = () => {
       discontinuity++;
       if (!audio || audio.paused) hold();
     };
+
+    if (!visible) return;
 
     if (audio) {
       audio.addEventListener('seeking', onSeeking);
@@ -354,7 +401,7 @@
     }
 
     return () => {
-      cancelAnimationFrame(frame);
+      cancelLoop();
       if (audio) {
         audio.removeEventListener('seeking', onSeeking);
         audio.removeEventListener('seeked', onSeeking);

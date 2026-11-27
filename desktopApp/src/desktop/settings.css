@@ -1,9 +1,3 @@
-:root[data-reduce-animation='true'] .desktop-frame *,
-:root[data-reduce-animation='true'] [data-full-screen] * {
-  animation-duration: 0.001ms !important;
-  transition-duration: 0.001ms !important;
-  scroll-behavior: auto !important;
-}
 :root[data-hide-volume-bar='true'] .desktop-expanded-volume {
   display: none;
 }
@@ -130,4 +124,10 @@
     var(--desktop-page-fill) var(--window-background-opacity, 100%),
     transparent
   ) !important;
+}
+
+:root[data-window-backdrop] .desktop-frame[data-onboarding]::before,
+:root[data-window-backdrop] .desktop-frame[data-onboarding] .desktop-titlebar-background {
+  left: 0;
+  background: var(--pageBG) !important;
 }

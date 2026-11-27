@@ -61,6 +61,10 @@ class PlaylistJob {
 
   constructor(private readonly playlistId: string) {}
 
+  get isActive(): boolean {
+    return this.listeners.size > 0;
+  }
+
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     this.start();
@@ -128,6 +132,12 @@ class PlaylistJob {
 }
 
 const jobs = new Map<string, PlaylistJob>();
+
+export function pruneInactiveSpotifyJobs(): void {
+  for (const [key, job] of jobs.entries()) {
+    if (!job.isActive) jobs.delete(key);
+  }
+}
 
 /** Per account and playlist: another account's rows are never shown. */
 export function useSpotifyRows(playlistId: Value<string>) {

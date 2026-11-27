@@ -4,6 +4,7 @@
   import { useReducedMotion } from '@/data/spotify/canvas';
   import { useDesktopPreferences } from '@/desktop/preferences';
   import { observe } from '@/lib/reactivity.svelte';
+  import { useWindowMemory } from '@/lib/memoryManager';
   import { useUi } from '@/state/ui';
   import {
     drawDiscoveryStation,
@@ -25,6 +26,7 @@
   } = $props();
 
   const ui = observe(useUi);
+  const memory = observe(useWindowMemory);
   const prefs = observe(useDesktopPreferences);
   const reducedMotion = useReducedMotion();
 
@@ -32,6 +34,7 @@
   let visible = $state(true);
   let scrolling = $state(false);
   let docHidden = $state(typeof document !== 'undefined' ? document.hidden : false);
+  const suspended = $derived(memory.current.imagesSuspended);
 
   const periodMs = $derived(
     kind === 'personal' ? 12_000 : kind === 'discovery' ? 14_000 : moodPeriodMs(mood),
@@ -42,6 +45,7 @@
       visible &&
       !scrolling &&
       !docHidden &&
+      !suspended &&
       !ui.current.fullScreen &&
       !prefs.current.values.reduceAnimation &&
       !reducedMotion.current,
@@ -70,23 +74,25 @@
     ctx.restore();
   }
 
+  function updateSize() {
+    const el = canvas;
+    if (!el || suspended) return;
+    const rect = el.getBoundingClientRect();
+    const nextW = Math.max(1, Math.round(rect.width));
+    const nextH = Math.max(1, Math.round(rect.height));
+    const nextDpr = 1;
+    if (nextW === width && nextH === height && nextDpr === dpr) return;
+    width = nextW;
+    height = nextH;
+    dpr = nextDpr;
+    el.width = Math.round(width * dpr);
+    el.height = Math.round(height * dpr);
+    renderFrame();
+  }
+
   onMount(() => {
     const el = canvas;
     if (!el) return;
-
-    const updateSize = () => {
-      const rect = el.getBoundingClientRect();
-      const nextW = Math.max(1, Math.round(rect.width));
-      const nextH = Math.max(1, Math.round(rect.height));
-      const nextDpr = 1;
-      if (nextW === width && nextH === height && nextDpr === dpr) return;
-      width = nextW;
-      height = nextH;
-      dpr = nextDpr;
-      el.width = Math.round(width * dpr);
-      el.height = Math.round(height * dpr);
-      renderFrame();
-    };
 
     updateSize();
     const resizeObserver = new ResizeObserver(updateSize);
@@ -114,10 +120,19 @@
     root?.addEventListener('scroll', onScroll, { passive: true });
     horizScroll?.addEventListener('scroll', onScroll, { passive: true });
 
-    const onVisibility = () => {
-      docHidden = document.hidden;
+    let nativeHidden = false;
+    const syncDocHidden = () => {
+      docHidden = document.hidden || nativeHidden;
     };
-    document.addEventListener('visibilitychange', onVisibility);
+    const onNativeVisibility = (event: Event) => {
+      const detail = (event as CustomEvent<{ hidden?: boolean }>).detail;
+      if (typeof detail?.hidden === 'boolean') {
+        nativeHidden = detail.hidden;
+        syncDocHidden();
+      }
+    };
+    document.addEventListener('visibilitychange', syncDocHidden);
+    window.addEventListener('bitchord:window-visibility', onNativeVisibility);
 
     return () => {
       clearTimeout(scrollTimer);
@@ -125,8 +140,22 @@
       io.disconnect();
       root?.removeEventListener('scroll', onScroll);
       horizScroll?.removeEventListener('scroll', onScroll);
-      document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('visibilitychange', syncDocHidden);
+      window.removeEventListener('bitchord:window-visibility', onNativeVisibility);
     };
+  });
+
+  $effect(() => {
+    const el = canvas;
+    if (!el) return;
+    if (suspended) {
+      width = 0;
+      height = 0;
+      el.width = 0;
+      el.height = 0;
+      return;
+    }
+    updateSize();
   });
 
   // Always draw at least one frame when props change even if animation is paused.

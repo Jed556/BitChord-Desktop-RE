@@ -333,4 +333,31 @@ describe('UpNext', () => {
     expect(rows[26]!.textContent).toContain('Track 29');
     expect(target.textContent).not.toContain('Track 2 ');
   });
+
+  it('virtualizes large queues instead of mounting every track row at once', () => {
+    const widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400);
+    const heightSpy = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(550);
+    try {
+      const queue = Array.from({ length: 200 }, (_, i) => ({
+        entryId: `v${i}`,
+        track: makeTrack(`vt${i}`, `Virtual Track ${i}`),
+        tier: 'context' as const,
+        source: null,
+      }));
+      usePlayer.setState({ queue, index: 0 });
+
+      app = mount(UpNext, { target, props: { variant: 'desktop' } });
+      flushSync();
+
+      const rows = target.querySelectorAll('.queue-row');
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.length).toBeLessThan(30);
+      expect(target.textContent).toContain('Now Playing');
+      expect(target.textContent).toContain('Virtual Track 0');
+      expect(target.textContent).not.toContain('Virtual Track 199');
+    } finally {
+      widthSpy.mockRestore();
+      heightSpy.mockRestore();
+    }
+  });
 });

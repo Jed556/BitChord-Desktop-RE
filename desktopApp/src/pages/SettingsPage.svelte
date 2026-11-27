@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Search } from 'lucide-svelte';
+  import { Search, X } from 'lucide-svelte';
   import PageHeader from '@/components/PageHeader.svelte';
   import SettingRow from '@/components/settings/SettingRow.svelte';
   import AppearancePreview from '@/components/settings/AppearancePreview.svelte';
@@ -8,6 +8,7 @@
   import SettingsFooter from '@/desktop/SettingsFooter.svelte';
   import SettingsRowIcon from '@/desktop/SettingsRowIcon.svelte';
   import { route, navigate } from '@/routes';
+  import AudioOutputDialog from '@/desktop/AudioOutputDialog.svelte';
   import LyricsSettings from '@/shell/LyricsSettings.svelte';
   import { settingsUi } from './settingsStyles';
   import {
@@ -45,12 +46,16 @@
     device = readableStore(useDeviceLibrary),
     i18n = useI18n();
   let search = $state(sessionStorage.getItem('bitchord:settings-search') ?? ''),
+    inputEl = $state<HTMLInputElement | null>(null),
     lyrics = $state(false),
+    audioOutput = $state(false),
     usage = $state<StorageUsage | null>(null),
     busy = $state(false),
     message = $state<string | null>(null),
     confirm = $state<ConfirmAction>(null);
   let disposed = false;
+  const isMac =
+    typeof navigator !== 'undefined' && /mac/i.test(navigator.platform || navigator.userAgent);
   const supportsAtmos = !!document.createElement('audio').canPlayType('audio/mp4; codecs="ec-3"');
   async function refreshUsage() {
     if (!desktop) return;
@@ -113,6 +118,7 @@
       change,
       run,
       osSettings: (page) => run(() => invoke('desktop_system_settings', { page })),
+      openAudioOutput: () => (audioOutput = true),
       setLyrics: (value) => (lyrics = value),
       setConfirm: (value) => (confirm = value),
       setMessage: (value) => (message = value),
@@ -137,10 +143,13 @@
         : choice.parent
       : '/settings',
   );
+  const searching = $derived(search.trim().length > 0);
   const filtered = $derived(
-    category
-      ? filterSettings([category], '')
-      : filterSettings(search.trim() ? sections : settingsOverview(sections), search),
+    searching
+      ? filterSettings(sections, search)
+      : category
+        ? filterSettings([category], '')
+        : filterSettings(settingsOverview(sections), ''),
   );
   const backTitle = $derived(
     sections.find((section) => `/settings/${section.id}` === back)?.title || i18n.u('Settings'),
@@ -149,6 +158,18 @@
     search = value;
     sessionStorage.setItem('bitchord:settings-search', search);
     document.getElementById('scrollable-page')?.scrollTo({ top: 0 });
+  }
+  function clearSearch() {
+    searchChanged('');
+    inputEl?.focus();
+  }
+  function handleKeydown(event: KeyboardEvent) {
+    if (choice || confirm || lyrics || audioOutput) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      inputEl?.focus();
+      inputEl?.select();
+    }
   }
   async function confirmAction() {
     const action = confirm;
@@ -169,6 +190,8 @@
     'rounded-full bg-quinary px-3 py-1.5 text-sm hover:bg-nav-selected disabled:opacity-40';
 </script>
 
+<svelte:window onkeydown={handleKeydown} />
+
 <div class={settingsUi.centered}>
   {#if category || choice}<a
       class="mx-(--body-gutter) mt-6 inline-flex items-center gap-1 text-key"
@@ -179,18 +202,37 @@
     >{/if}
   <PageHeader title={choice?.row.title ?? category?.title ?? i18n.u('Settings')} />
   <div class={settingsUi.body}>
-    {#if category?.id === 'appearance'}<AppearancePreview />{/if}
-    {#if !category && !choice}<label
-        class="mb-6 flex items-center gap-2 rounded-md bg-quinary px-3 py-2"
-        ><Search size={17} class="text-secondary" /><input
+    {#if !choice}<div
+        class="mb-6 flex h-[42px] items-center gap-2.5 rounded-[11px] border border-divider bg-quinary px-3 transition-colors focus-within:border-secondary/60"
+      >
+        <Search size={17} class="shrink-0 text-secondary" aria-hidden="true" /><input
+          bind:this={inputEl}
           type="search"
           aria-label="Search settings"
           placeholder={i18n.t('settings_search_hint', 'Search settings')}
           bind:value={search}
           oninput={(event) => searchChanged(event.currentTarget.value)}
-          class="min-w-0 flex-1 appearance-none border-0 bg-transparent outline-none"
-        /></label
-      >{/if}
+          onkeydown={(event) => {
+            if (event.key !== 'Escape') return;
+            if (search) {
+              event.preventDefault();
+              searchChanged('');
+            } else {
+              inputEl?.blur();
+            }
+          }}
+          class="min-w-0 flex-1 appearance-none border-0 bg-transparent outline-none [&::-webkit-search-cancel-button]:hidden"
+        />{#if search.length > 0}<button
+            type="button"
+            aria-label={i18n.t('clear_search', 'Clear search')}
+            class="flex size-6 shrink-0 items-center justify-center rounded-full text-secondary hover:bg-quaternary hover:text-primary"
+            onclick={clearSearch}><X size={15} /></button
+          >{:else}<kbd
+            class="hidden sm:inline-flex shrink-0 items-center rounded border border-divider bg-quaternary/60 px-1.5 py-0.5 text-[11px] font-medium text-secondary"
+            >{isMac ? '⌘F' : 'Ctrl+F'}</kbd
+          >{/if}
+      </div>{/if}
+    {#if category?.id === 'appearance' && !searching}<AppearancePreview />{/if}
     {#if message || $prefs.error}<p role="status" class="mb-4 text-sm text-secondary">
         {message || $prefs.error}
       </p>{/if}
@@ -217,20 +259,31 @@
           aria-label={section.title ||
             (section.id === 'categories' ? 'Settings categories' : 'Accounts')}
         >
-          {#if section.title && !category}<h2 class={settingsUi.sectionHeader}>
+          {#if section.title && (!category || searching)}<h2 class={settingsUi.sectionHeader}>
               {section.title}
             </h2>{/if}
           <div class={`${settingsUi.group} settings-list`}>
             {#each section.rows as row (row.id)}<SettingRow {row} {busy} />{/each}
           </div>
         </section>{/each}
-      {#if !filtered.length}<p class="py-12 text-center text-secondary">
-          No matching settings.
-        </p>{/if}
-      {#if !category && !search.trim()}<SettingsFooter />{/if}
+      {#if !filtered.length}<div class="py-12 text-center">
+          <p class="text-secondary">
+            {i18n.t('settings_search_empty', 'No settings match “%1$s”').replace(
+              '%1$s',
+              search.trim(),
+            )}
+          </p>
+          <button
+            type="button"
+            class="mt-3 rounded-full bg-quinary px-3.5 py-1.5 text-sm text-primary hover:bg-quaternary"
+            onclick={clearSearch}>{i18n.t('clear_search', 'Clear search')}</button
+          >
+        </div>{/if}
+      {#if !category && !searching}<SettingsFooter />{/if}
     {/if}
   </div>
 </div>
+{#if audioOutput}<AudioOutputDialog onClose={() => (audioOutput = false)} />{/if}
 {#if lyrics}<LyricsSettings onClose={() => (lyrics = false)} />{/if}
 {#if confirm}<Modal
     label={confirm === 'import'

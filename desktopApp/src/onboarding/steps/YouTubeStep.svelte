@@ -16,6 +16,10 @@
   const select = useSelectChannel();
   const auth = $derived(youtube.current.state === 'ready' ? youtube.current.auth : null);
   const signedIn = $derived(!!(auth?.signedIn && auth.active));
+  const activeAccount = $derived(
+    auth?.accounts.find((account) => account.authUser === auth.active?.authUser),
+  );
+  const activeAvatar = $derived(auth?.active?.avatarUrl ?? activeAccount?.avatarUrl ?? null);
   let opening = $state(false);
   let problem = $state('');
   const busy = $derived(opening || refresh.isPending || connect.isPending || select.isPending);
@@ -40,8 +44,8 @@
 
 <section class="youtube-account" aria-label="YouTube account">
   <div class="account-avatar">
-    {#if signedIn && auth?.active?.avatarUrl}
-      <img src={auth.active.avatarUrl} alt="" />
+    {#if signedIn && activeAvatar}
+      <img src={activeAvatar} alt="" />
     {:else}<User size={28} strokeWidth={1.7} />{/if}
   </div>
   <div class="account-copy">
@@ -61,6 +65,7 @@
       <h3>Listen as</h3>
       {#each auth?.accounts ?? [] as account}
         {#each account.channels as channel (channel.id)}
+          {@const avatarUrl = channel.avatarUrl ?? (!channel.brand ? account.avatarUrl : null)}
           <button
             class="profile"
             class:selected={channel.id === auth?.active?.id}
@@ -68,14 +73,21 @@
             aria-pressed={channel.id === auth?.active?.id}
             onclick={() => select.mutate(channel.id)}
           >
-            <span
-              >{channel.name}<small
-                >{channel.handle ??
-                  account.email ??
-                  (channel.brand ? 'Brand profile' : 'Personal profile')}</small
-              ></span
-            >
-            {#if channel.id === auth?.active?.id}<Check size={18} />{/if}
+            <span class="profile-main">
+              <span class="profile-avatar">
+                {#if avatarUrl}
+                  <img src={avatarUrl} alt="" />
+                {:else}<User size={18} strokeWidth={1.7} />{/if}
+              </span>
+              <span class="profile-copy">
+                {channel.name}<small
+                  >{channel.handle ??
+                    account.email ??
+                    (channel.brand ? 'Brand profile' : 'Personal profile')}</small
+                >
+              </span>
+            </span>
+            {#if channel.id === auth?.active?.id}<Check size={18} class="profile-check" />{/if}
           </button>
         {/each}
       {/each}
@@ -216,11 +228,39 @@
     width: 100%;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
     text-align: left;
-    padding: 12px 16px;
+    padding: 10px 14px;
     border-radius: 10px;
     margin-top: 4px;
     font-size: 14px;
+  }
+  .profile-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1;
+    min-width: 0;
+  }
+  .profile-avatar {
+    width: 36px;
+    height: 36px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    border-radius: 50%;
+    overflow: hidden;
+    background: var(--systemQuaternary);
+    color: var(--systemSecondary);
+  }
+  .profile-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .profile-copy {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .profile:hover,
   .profile.selected {

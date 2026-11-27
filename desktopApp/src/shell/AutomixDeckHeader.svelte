@@ -10,7 +10,7 @@
 </script>
 
 <section class="deck-header" aria-label={incoming ? 'Incoming song' : 'Outgoing song'}>
-  <div class="cover"><Artwork url={artwork} title="" size={92} radius={6} eager /></div>
+  <div class="cover"><Artwork url={artwork} title="" size={92} maxPixels={226} radius={6} eager /></div>
   <div class="song">
     <h3 title={deck.title}>{deck.title || (incoming ? 'Upcoming song' : 'Current song')}</h3>
     <p title={deck.artist}>

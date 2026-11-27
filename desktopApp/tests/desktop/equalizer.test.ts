@@ -91,7 +91,7 @@ describe('shared output effects', () => {
   class Node {
     gain = new Param();
     Q = new Param();
-    connect() {
+    connect(_target?: unknown) {
       return this;
     }
     disconnect() {}
@@ -170,5 +170,33 @@ describe('shared output effects', () => {
     expect(gains.slice(2).map((node) => node.gain.value || 0)).toEqual([1.15, 0, -0.15, 0]);
     set({ equalizerBalance: 1 });
     expect(gains.slice(2).map((node) => node.gain.value || 0)).toEqual([0, -0.15, 0, 1.15]);
+  });
+
+  it('bypasses Web Audio DSP nodes directly to destination when both EQ and spatial audio are off', () => {
+    set({ equalizerEnabled: false, spatialAudio: false });
+    const dest = { label: 'destination' } as unknown as AudioNode;
+    const connectSpy = vi.spyOn(Node.prototype, 'connect');
+    const customEffects = createOutputEffects(
+      { currentTime: 1, sampleRate: 48000 } as AudioContext,
+      dest,
+    );
+    const input = gains.at(-6)!;
+    const preamp = gains.at(-5)!;
+    // Direct connection: input.connect(dest) should occur while bypassing.
+    expect(
+      connectSpy.mock.calls.some(
+        (call, idx) => connectSpy.mock.instances[idx] === input && call[0] === dest,
+      ),
+    ).toBe(true);
+
+    connectSpy.mockClear();
+    set({ spatialAudio: true });
+    expect(
+      connectSpy.mock.calls.some(
+        (call, idx) => connectSpy.mock.instances[idx] === input && call[0] === preamp,
+      ),
+    ).toBe(true);
+    customEffects.dispose();
+    connectSpy.mockRestore();
   });
 });

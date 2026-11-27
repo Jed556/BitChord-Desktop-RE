@@ -21,6 +21,7 @@ pub fn authorization_for(secret: &str, timestamp: u64, origin: &str) -> String {
     format!("SAPISIDHASH {timestamp}_{digest:x}")
 }
 
+#[cfg(test)]
 pub fn authorization(secret: &str, timestamp: u64) -> String {
     authorization_for(secret, timestamp, ORIGIN)
 }
@@ -428,6 +429,7 @@ async fn restore_profile(app: &tauri::AppHandle) -> Result<(), String> {
     .visible(false)
     .skip_taskbar(true)
     .user_agent(USER_AGENT)
+    .additional_browser_args(crate::WEBVIEW_BROWSER_ARGS)
     .data_directory(paths.profile.clone())
     .data_store_identifier(crate::PROFILE_ID)
     .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)

@@ -9,7 +9,7 @@
   import { activateTopPick, type TopPick } from '@/data/music/topPicks';
   import { reportDeviceError } from '@/desktop/deviceLibrary';
   import { useI18n } from '@/desktop/i18n';
-  import { sizedArtwork } from '@/lib/artwork';
+  import { artworkAtPixels } from '@/lib/artwork';
   import { horizontalFade } from '@/lib/horizontalFade';
   import { observe } from '@/lib/reactivity.svelte';
   import { horizontalScroll } from '@/lib/useHorizontalScroll';
@@ -263,7 +263,8 @@
                       >
                         <Artwork
                           url={pick.secondaryArtUrls[1]}
-                          size={180}
+                          size={80}
+                          maxPixels={120}
                           aspect={1}
                           radius="9999px"
                         />
@@ -277,7 +278,8 @@
                       >
                         <Artwork
                           url={pick.secondaryArtUrls[0]}
-                          size={200}
+                          size={96}
+                          maxPixels={120}
                           aspect={1}
                           radius="9999px"
                         />
@@ -291,7 +293,8 @@
                       >
                         <Artwork
                           url={pick.artworkUrl}
-                          size={320}
+                          size={150}
+                          maxPixels={226}
                           aspect={1}
                           radius="9999px"
                         />
@@ -307,7 +310,7 @@
                 <div class="absolute inset-0 bg-[#1c1c1e]">
                   {#if feedReady && pick.artworkUrl}
                     <img
-                      src={sizedArtwork(pick.artworkUrl, 120, 1)}
+                      src={artworkAtPixels(pick.artworkUrl, 60)}
                       alt=""
                       aria-hidden="true"
                       loading="lazy"
@@ -323,7 +326,8 @@
                   >
                     <Artwork
                       url={feedReady ? pick.artworkUrl : null}
-                      size={360}
+                      size={226}
+                      maxPixels={226}
                       aspect={1}
                       radius={0}
                     />
@@ -344,7 +348,8 @@
                 <div class="absolute inset-0 bg-[#1c1c1e]">
                   <Artwork
                     url={feedReady ? pick.artworkUrl : null}
-                    size={360}
+                    size={226}
+                    maxPixels={320}
                     aspect={3 / 4}
                     radius={0}
                   />

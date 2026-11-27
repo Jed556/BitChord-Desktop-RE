@@ -1,4 +1,5 @@
 import shaka from 'shaka-player/dist/shaka-player.compiled';
+import { useWindowMemory } from '@/lib/memoryManager';
 import {
   getVideoElement,
   qualityLabel,
@@ -58,9 +59,9 @@ async function ensurePlayer(): Promise<shaka.Player> {
     preferredVideoCodecs: ['avc1', 'vp9', 'av01'],
     preferredDecodingAttributes: ['smooth', 'powerEfficient'],
     streaming: {
-      bufferingGoal: 30,
+      bufferingGoal: 12,
       rebufferingGoal: 0.5,
-      bufferBehind: 30,
+      bufferBehind: 8,
       retryParameters: {
         maxAttempts: 2,
         baseDelay: 1000,
@@ -121,11 +122,16 @@ useVideo.subscribe((state, previous) => {
   if (state.surfaces > 0 !== previous.surfaces > 0 || state.quality !== previous.quality)
     void refresh();
 });
+useWindowMemory.subscribe((state, previous) => {
+  if (state.imagesSuspended !== previous.imagesSuspended) void refresh();
+});
 
 async function refresh(): Promise<void> {
   const run = ++generation;
   const quality = useVideo.getState().quality;
-  const wanted = source && !source.suppress && useVideo.getState().surfaces > 0 ? source : null;
+  const suspended = useWindowMemory.getState().imagesSuspended;
+  const wanted =
+    source && !source.suppress && !suspended && useVideo.getState().surfaces > 0 ? source : null;
   const stream = wanted
     ? await wanted.engine.videoStream(quality === 'auto' ? null : quality).catch(() => null)
     : null;
@@ -194,7 +200,19 @@ async function unload(keepPicture = false): Promise<void> {
   timer = null;
   loaded = null;
   loadedQuality = null;
-  if (!keepPicture) useVideo.setState({ videoId: null, heights: [], activeHeight: null });
+  if (!keepPicture) {
+    useVideo.setState({ videoId: null, heights: [], activeHeight: null });
+    const current = player;
+    player = null;
+    await (typeof current?.destroy === 'function' ? current.destroy() : current?.unload())?.catch(
+      () => {},
+    );
+    const video = getVideoElement();
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    return;
+  }
   await player?.unload().catch(() => {});
 }
 

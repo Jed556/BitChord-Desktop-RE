@@ -63,8 +63,8 @@ class ModuleHost {
   }
 }
 
-const MODULE_IDLE_MS = 45_000;
-const MAX_POOLS = 6;
+const MODULE_IDLE_MS = 15_000;
+const MAX_POOLS = 2;
 const MAX_WORKERS_PER_POOL = 2;
 
 const pools = new Map<

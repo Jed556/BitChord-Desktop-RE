@@ -516,6 +516,7 @@ export function rememberPlaybackStream(videoId: string, stream: ExternalStream) 
   while (playbackStreams.size > 32) playbackStreams.delete(playbackStreams.keys().next().value!);
 }
 export const sourceTracks = new Map<string, SourceTrack>();
+const MAX_SOURCE_TRACKS = 256;
 function trackOf(
   source: Source,
   row: Record<string, unknown>,
@@ -545,7 +546,11 @@ function trackOf(
     streamURL: typeof row.streamURL === 'string' ? row.streamURL : undefined,
     allowDownloads: downloadsAllowed(source),
   };
+  sourceTracks.delete(videoId);
   sourceTracks.set(videoId, track);
+  while (sourceTracks.size > MAX_SOURCE_TRACKS) {
+    sourceTracks.delete(sourceTracks.keys().next().value!);
+  }
   return track;
 }
 
@@ -555,6 +560,20 @@ const rejectedStreams = new Map<string, number>();
 export function rejectPlaybackStream(stream: ExternalStream) {
   rejectedStreams.set(stream.url, Date.now() + 60_000);
   while (rejectedStreams.size > 128) rejectedStreams.delete(rejectedStreams.keys().next().value!);
+}
+export function pruneSourceCaches(now = Date.now()): void {
+  for (const [key, entry] of answers) {
+    if (now - entry.at >= 60_000) answers.delete(key);
+  }
+  for (const [key, entry] of streams) {
+    if (now - entry.at >= 20_000) streams.delete(key);
+  }
+  for (const [url, expiresAt] of rejectedStreams) {
+    if (expiresAt <= now) rejectedStreams.delete(url);
+  }
+  while (sourceTracks.size > 64) {
+    sourceTracks.delete(sourceTracks.keys().next().value!);
+  }
 }
 export function clearSourceCaches() {
   answers.clear();

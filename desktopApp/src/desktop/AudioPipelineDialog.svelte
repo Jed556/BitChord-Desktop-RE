@@ -454,11 +454,11 @@
     role="dialog"
     aria-modal="true"
     aria-label="Audio Pipeline"
+    tabindex="-1"
     use:liquidGlass
     in:scale={{ start: 0.92, duration: motion ? 220 : 0, easing: cubicOut }}
     out:scale={{ start: 0.95, duration: motion ? 150 : 0, easing: cubicIn }}
     class="relative flex w-[320px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-[14px] text-white shadow-[inset_0_0_0_0.5px_rgb(255_255_255/0.14),0_20px_60px_rgb(0_0_0/0.55)] select-none bg-[#121212]/90 backdrop-blur-[28px] backdrop-saturate-[1.8]"
-    onclick={(e) => e.stopPropagation()}
   >
     <div class="flex flex-col items-center px-4 py-[19px] text-center">
       <h2 class="text-[17px] leading-[21px] font-semibold text-white">Audio Pipeline</h2>

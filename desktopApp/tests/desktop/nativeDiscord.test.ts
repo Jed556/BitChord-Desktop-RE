@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 import type { DiscordNowPlaying } from '@bitchord/shared/bridge';
-import { DEFAULT_DISCORD_OPTIONS, migrateDiscordOptions } from '@/extension/useDiscord';
+import { DEFAULT_DISCORD_OPTIONS, migrateDiscordOptions, useDiscordOptions } from '@/extension/useDiscord';
 import {
   discordAudioQualityLine,
   isDiscordCompatibleImage,
@@ -85,11 +85,20 @@ describe('local Discord activity', () => {
     );
     expect(activity.assets.large_image).toBe(song.artworkUrl);
   });
-  it('stores and updates showAnimatedArtwork in local discord store', () => {
-    useLocalDiscord.getState().setAnimatedArtwork(false);
-    expect(useLocalDiscord.getState().showAnimatedArtwork).toBe(false);
-    useLocalDiscord.getState().setAnimatedArtwork(true);
-    expect(useLocalDiscord.getState().showAnimatedArtwork).toBe(true);
+  it('migrates legacy local showAnimatedArtwork=false into useDiscordOptions', () => {
+    localStorage.setItem(
+      'bitchord:desktop-discord',
+      JSON.stringify({ state: { showAnimatedArtwork: false }, version: 0 }),
+    );
+    expect(useLocalDiscord.persist.getOptions().merge).toBeTypeOf('function');
+    const merged = useLocalDiscord.persist.getOptions().merge!(
+      { showAnimatedArtwork: false, enabled: true },
+      useLocalDiscord.getState(),
+    );
+    expect(merged.enabled).toBe(true);
+    expect(useDiscordOptions.getState().options.showAnimatedArtwork).toBe(false);
+    useDiscordOptions.getState().set({ showAnimatedArtwork: true });
+    expect(useDiscordOptions.getState().options.showAnimatedArtwork).toBe(true);
   });
   it.each([null, '', 'file:///cover.jpg', 'blob:local-cover', 'http-invalid'])(
     'uses the BitChord icon when artwork is unavailable (%s)',

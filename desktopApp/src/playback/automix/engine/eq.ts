@@ -9,7 +9,10 @@ export class ThreeBandEQ {
   private readonly mid: BiquadFilterNode;
   readonly output: BiquadFilterNode;
 
-  constructor(private ctx: BaseAudioContext) {
+  constructor(
+    private ctx: BaseAudioContext,
+    private readonly onEngage?: () => void,
+  ) {
     this.input = new BiquadFilterNode(ctx, { type: 'lowshelf', frequency: 250 });
     this.mid = new BiquadFilterNode(ctx, { type: 'peaking', frequency: 1000, Q: 0.6 });
     this.output = new BiquadFilterNode(ctx, { type: 'highshelf', frequency: 4000 });
@@ -23,6 +26,7 @@ export class ThreeBandEQ {
   /** Immediate set (UI sliders). */
   setGain(band: Band, dB: number): void {
     try {
+      this.onEngage?.();
       this.param(band).setTargetAtTime(dB, this.ctx.currentTime, 0.02);
     } catch {
       // param is locked by an active automation curve  ·  ignore
@@ -35,6 +39,7 @@ export class ThreeBandEQ {
 
   /** Scheduled hard set at a future time (transition automation). */
   setGainAt(band: Band, dB: number, ctxTime: number): void {
+    this.onEngage?.();
     this.param(band).setValueAtTime(dB, ctxTime);
   }
 
@@ -43,6 +48,7 @@ export class ThreeBandEQ {
    * other future-scheduled values (param.value is only "now", not "then").
    */
   rampGain(band: Band, fromDb: number, toDb: number, startCtxTime: number, durationSec: number): void {
+    this.onEngage?.();
     const p = this.param(band);
     p.setValueAtTime(fromDb, startCtxTime);
     p.linearRampToValueAtTime(toDb, startCtxTime + durationSec);

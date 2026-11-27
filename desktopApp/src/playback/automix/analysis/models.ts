@@ -210,10 +210,24 @@ function session(url: string): Promise<ort.InferenceSession | null> {
   return ort.InferenceSession.create(url, {
     executionProviders: ['wasm'],
     graphOptimizationLevel: 'all',
+    enableCpuMemArena: false,
   }).catch((e: unknown) => {
     console.warn(`automix: model ${url} unavailable`, e);
     return null;
   });
+}
+
+export async function releaseBeatSession(): Promise<void> {
+  const current = beatSession;
+  beatSession = null;
+  activeBeatModel = null;
+  if (current) await (await current)?.release?.();
+}
+
+export async function releaseVocalSession(): Promise<void> {
+  const current = vocalSession;
+  vocalSession = null;
+  if (current) await (await current)?.release?.();
 }
 
 export interface ModelGrid {

@@ -631,6 +631,8 @@ async function extractFramesFromSource(sourceUrl: string): Promise<GifFrame[] | 
       video.removeAttribute('src');
       video.load();
       video.remove();
+      canvas.width = 0;
+      canvas.height = 0;
     } catch {
       // Ignore cleanup errors
     }
@@ -671,8 +673,9 @@ async function extractFramesFromSource(sourceUrl: string): Promise<GifFrame[] | 
               hlsInstance = new Hls({
                 capLevelToPlayerSize: true,
                 startLevel: 0,
-                maxBufferLength: 60,
-                maxMaxBufferLength: 120,
+                maxBufferLength: 22,
+                maxMaxBufferLength: 25,
+                backBufferLength: 0,
                 enableWorker: true,
               });
               hlsInstance.on(Hls.Events.LEVEL_LOADED, (_, data) => {
@@ -724,6 +727,7 @@ async function extractFramesFromSource(sourceUrl: string): Promise<GifFrame[] | 
     if (!captured || captured.length < 4) return null;
 
     const frames = buildTimedFrames(captured, clipDuration);
+    captured.length = 0;
     if (frames.length < 4) return null;
     return rawDuration > clipDuration + 0.05 ? applyLoopCrossfade(frames) : frames;
   } finally {

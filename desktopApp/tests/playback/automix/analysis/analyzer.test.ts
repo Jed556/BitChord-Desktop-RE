@@ -268,3 +268,22 @@ it('stops before decoding or persisting when fetched audio proves to be a music 
   expect(analyzer.get('vid')).toMatchObject({ fileKey: 'vid', musicVideo: true });
   expect(analyzer.get('vid')?.skipped).toBeUndefined();
 });
+
+it('drops compressed bytes after mobile-mode analysis and prunes unprotected state for background', async () => {
+  const { useAutomixSettings: settings } = await import('@/playback/automix/settings');
+  settings.setState({ mixingStyle: 'mobile' });
+  analyzer.request('mob-1', tags);
+  analyzer.request('mob-2', tags);
+  await vi.advanceTimersByTimeAsync(60);
+  expect(analyzer.statusOf('mob-1')).toBe('done');
+  expect(analyzer.statusOf('mob-2')).toBe('done');
+  // In mobile mode, compressed bytes are released right after decode/prepare so requesting audioBytes refetches.
+  await analyzer.audioBytes('mob-1');
+  expect(mocks.fetch).toHaveBeenCalledTimes(3);
+
+  analyzer.setProtectedKeys(['mob-2']);
+  analyzer.pruneForBackground();
+  expect(analyzer.get('mob-1')).toBeNull();
+  expect(analyzer.statusOf('mob-1')).toBeNull();
+  expect(analyzer.get('mob-2')).toBeTruthy();
+});

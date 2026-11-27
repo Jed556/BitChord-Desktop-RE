@@ -42,6 +42,16 @@ export class LruCache<K, V> {
     return this.entries.delete(key);
   }
 
+  keys(): IterableIterator<K> {
+    return this.entries.keys();
+  }
+
+  retain(keep: ReadonlySet<K>): void {
+    for (const key of this.entries.keys()) {
+      if (!keep.has(key)) this.delete(key);
+    }
+  }
+
   clear(): void {
     this.entries.clear();
     this.weight = 0;
