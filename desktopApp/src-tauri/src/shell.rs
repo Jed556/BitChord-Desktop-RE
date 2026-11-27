@@ -53,13 +53,22 @@ pub fn format_now_playing_label(title: &str, artist: &str, has_track: bool) -> S
     let label = if artist.trim().is_empty() {
         title.trim().to_owned()
     } else {
-        format!("{} — {}", title.trim(), artist.trim())
+        format!("{} - {}", title.trim(), artist.trim())
     };
     if label.chars().count() > 64 {
         let shortened: String = label.chars().take(63).collect();
         format!("{shortened}…")
     } else {
         label
+    }
+}
+
+pub fn format_tray_tooltip(title: &str, artist: &str, has_track: bool) -> String {
+    if has_track && !title.trim().is_empty() {
+        let np_text = format_now_playing_label(title, artist, has_track);
+        format!("BitChord • {np_text}")
+    } else {
+        "BitChord".into()
     }
 }
 
@@ -185,6 +194,9 @@ pub fn apply_window_backdrop(
         }
     }
 
+    #[cfg(not(windows))]
+    let _ = theme;
+
     effects_ok
 }
 
@@ -223,11 +235,7 @@ pub async fn desktop_shell_sync(
         let _ = handles.next.set_enabled(state.has_track);
         let _ = handles.previous.set_enabled(state.has_track);
         let _ = handles.discord_rpc.set_checked(state.discord_rpc_enabled);
-        let tooltip = if state.has_track && !state.title.trim().is_empty() {
-            format!("BitChord — {np_text}")
-        } else {
-            "BitChord".into()
-        };
+        let tooltip = format_tray_tooltip(&state.title, &state.artist, state.has_track);
         let _ = handles.tray.set_tooltip(Some(&tooltip));
         let _ = handles.tray.set_visible(state.tray_visible);
     }
@@ -752,12 +760,28 @@ mod tests {
         assert_eq!(format_now_playing_label("", "", false), "Not playing");
         assert_eq!(
             format_now_playing_label("Digital Love", "Daft Punk", true),
-            "Digital Love — Daft Punk"
+            "Digital Love - Daft Punk"
         );
         assert_eq!(
             format_now_playing_label("Track Only", "", true),
             "Track Only"
         );
+        assert_eq!(format_tray_tooltip("", "", false), "BitChord");
+        assert_eq!(
+            format_tray_tooltip("Digital Love", "Daft Punk", true),
+            "BitChord • Digital Love - Daft Punk"
+        );
+        assert_eq!(
+            format_tray_tooltip("Track Only", "", true),
+            "BitChord • Track Only"
+        );
+        for text in [
+            format_now_playing_label("Digital Love", "Daft Punk", true),
+            format_tray_tooltip("Digital Love", "Daft Punk", true),
+            format_tray_tooltip("Track Only", "", true),
+        ] {
+            assert!(!text.contains('—'));
+        }
     }
 
     #[cfg(windows)]

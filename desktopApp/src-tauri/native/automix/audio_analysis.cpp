@@ -25,6 +25,7 @@
 #include <array>
 #include <cmath>
 #include <complex>
+#include <functional>
 #include <numeric>
 #include <string>
 #include <utility>

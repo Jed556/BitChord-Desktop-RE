@@ -60,7 +60,7 @@ void AppendNumber(std::string& out, double value) {
     return;
   }
   char buffer[32];
-  snprintf(buffer, sizeof(buffer), "%.6g", value);
+  std::snprintf(buffer, sizeof(buffer), "%.6g", value);
   out += buffer;
 }
 

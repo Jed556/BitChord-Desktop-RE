@@ -12,6 +12,7 @@ use std::{
 use tauri::State;
 use tokio::sync::{mpsc, oneshot, Semaphore};
 
+#[cfg_attr(not(windows), allow(dead_code))]
 mod timing;
 #[cfg(windows)]
 mod windows;
@@ -251,6 +252,7 @@ fn decode(
 
 // Little endian header: kind (0 mono, 1 vocal, 2 end), sample offset, count,
 // vocal slot (window index * 2 + channel). Each payload owns independent storage.
+#[cfg_attr(not(windows), allow(dead_code))]
 fn packet(kind: u32, offset: usize, count: usize, slot: usize) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(16 + count * 4);
     for value in [kind, offset as u32, count as u32, slot as u32] {
@@ -259,12 +261,14 @@ fn packet(kind: u32, offset: usize, count: usize, slot: usize) -> Vec<u8> {
     bytes
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 struct Collector {
     frames: usize,
     mono: Vec<u8>,
     head: Vec<[f32; 2]>,
     tail: Vec<[f32; 2]>,
 }
+#[cfg_attr(not(windows), allow(dead_code))]
 impl Collector {
     fn new() -> Self {
         Self {

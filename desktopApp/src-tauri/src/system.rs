@@ -8,6 +8,7 @@ use std::{
 };
 use tauri::Manager;
 use tauri_plugin_dialog::DialogExt;
+#[cfg(any(windows, target_os = "macos"))]
 use tauri_plugin_opener::OpenerExt;
 
 pub fn is_metered() -> Option<bool> {
@@ -92,6 +93,7 @@ pub async fn desktop_system_settings(
     }
     #[cfg(target_os = "linux")]
     {
+        let _ = app;
         let panels: Vec<(&str, &str)> = match page.as_str() {
             "sound" => vec![
                 ("gnome-control-center", "sound"),

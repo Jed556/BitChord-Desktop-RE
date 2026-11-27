@@ -188,8 +188,21 @@ fn dispatch_link(app: &tauri::AppHandle, url: url::Url) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+fn single_instance_enabled(args: &[String]) -> bool {
+    !args.iter().any(|arg| arg == "--spotify-session-check")
+}
+
 fn main() {
-    tauri::Builder::default()
+    let launch_args: Vec<String> = std::env::args().collect();
+    let mut builder = tauri::Builder::default();
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if single_instance_enabled(&launch_args) {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            // The first plugin runs before startup services or a second webview.
+            shell::show_main_window(app);
+        }));
+    }
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -384,6 +397,37 @@ fn main() {
                 notify_auth_changed(window.app_handle());
             }
         })
-        .run(tauri::generate_context!())
-        .expect("Unable to start BitChord");
+        .build(tauri::generate_context!())
+        .expect("Unable to start BitChord")
+        .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if matches!(event, tauri::RunEvent::Reopen { .. }) {
+                shell::show_main_window(app);
+            }
+            #[cfg(not(target_os = "macos"))]
+            let _ = (app, event);
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_instance_runs_for_app_launches_but_skips_spotify_session_check() {
+        assert!(single_instance_enabled(&["BitChord".into()]));
+        assert!(single_instance_enabled(&[
+            "BitChord".into(),
+            "--inspect".into(),
+        ]));
+        assert!(single_instance_enabled(&[
+            "BitChord".into(),
+            "--smoke-test".into(),
+        ]));
+        assert!(!single_instance_enabled(&[
+            "BitChord".into(),
+            "--spotify-session-check".into(),
+            "out.json".into(),
+        ]));
+    }
 }

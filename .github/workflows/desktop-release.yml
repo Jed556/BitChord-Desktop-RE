@@ -162,7 +162,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf libasound2-dev libudev-dev libx11-dev libxtst-dev libxi-dev libxkbcommon-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf libasound2-dev libudev-dev libx11-dev libxtst-dev libxi-dev libxkbcommon-dev libdbus-1-dev pkg-config
       - run: pnpm --dir desktopApp install --frozen-lockfile
       - name: Check frontend
         shell: bash
