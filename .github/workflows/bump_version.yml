@@ -1,0 +1,59 @@
+name: Bump desktop version
+
+on:
+  push:
+    branches: ['main']
+
+concurrency:
+  group: bump-version-${{ github.ref_name }}-${{ (github.actor == 'github-actions[bot]' || github.actor == format('{0}[bot]', vars.VERSION_BUMP_APP_SLUG)) && 'bot' || 'source' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  bump:
+    if: github.event.deleted == false && github.actor != 'github-actions[bot]' && github.actor != format('{0}[bot]', vars.VERSION_BUMP_APP_SLUG)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.after }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - name: Test version and release scripts
+        run: node --test tests/bump-version.test.mjs tests/release.test.mjs tests/native-packages.test.mjs
+      - name: Analyze each new commit
+        id: evaluate
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: node scripts/bump-version.mjs analyze --strict-push
+      - name: Create optional versioning App token
+        id: app
+        if: steps.evaluate.outputs.bumped == 'true' && vars.VERSION_BUMP_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.VERSION_BUMP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.VERSION_BUMP_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-workflows: write
+      - name: Amend and push versions with a lease
+        if: steps.evaluate.outputs.bumped == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
+        run: |
+          if [ -n "${{ steps.app.outputs.token }}" ]; then
+            git config --local --unset-all http.https://github.com/.extraheader || true
+            gh auth setup-git
+          fi
+          node scripts/bump-version.mjs commit
+          node scripts/bump-version.mjs push
+      - name: Publish summary
+        if: always()
+        run: node scripts/bump-version.mjs summary

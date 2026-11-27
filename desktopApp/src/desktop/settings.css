@@ -1,0 +1,133 @@
+:root[data-reduce-animation='true'] .desktop-frame *,
+:root[data-reduce-animation='true'] [data-full-screen] * {
+  animation-duration: 0.001ms !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+:root[data-hide-volume-bar='true'] .desktop-expanded-volume {
+  display: none;
+}
+:root[data-hide-song-status='true'] .desktop-playing-from {
+  display: none;
+}
+.desktop-full-bleed-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.36;
+  z-index: -1;
+  filter: blur(14px);
+}
+.desktop-native-settings .settings-control {
+  flex-wrap: wrap;
+}
+.settings-list > [data-setting] + [data-setting]:not([data-subrow='true'])::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  inset-inline-start: 52px;
+  inset-inline-end: 0;
+  border-top: 0.5px solid var(--labelDivider);
+}
+.settings-list > [data-setting] > label::before,
+.settings-list > [data-setting] > div::before {
+  display: none;
+}
+.settings-list > [data-setting]:first-child[data-subrow='true'] {
+  padding-top: 10px;
+}
+.settings-segments {
+  display: flex;
+  width: 100%;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 999px;
+  background: var(--systemQuaternary);
+}
+.settings-segments button {
+  flex: 1;
+  padding: 5px 12px;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.settings-segments button[aria-pressed='true'] {
+  background: var(--systemPrimary);
+  color: var(--pageBG);
+}
+@media (max-width: 900px) {
+  [data-setting] label {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  [data-setting] input[type='range'] {
+    max-width: 100%;
+  }
+}
+
+:root[data-reduce-dynamic-blur='true'] .desktop-full-bleed-art {
+  filter: none;
+}
+
+/* Keep the WebView canvas clear in every material mode, including Off.
+   Only background paints receive alpha; content keeps its own opacity. */
+:root[data-window-backdrop],
+:root[data-window-backdrop] body,
+:root[data-window-backdrop] .desktop-frame,
+:root[data-window-backdrop] .desktop-frame #scrollable-page,
+:root[data-window-backdrop] .desktop-frame [id$='scrollable-page'],
+:root[data-window-backdrop] .desktop-frame .desktop-scrollable-page {
+  background: transparent !important;
+}
+
+:root[data-window-backdrop] {
+  --desktop-page-fill: var(--page-tint, var(--pageBG));
+  --desktop-sidebar-solid: color-mix(in srgb, #f5f5f7 55%, var(--pageBG));
+  --desktop-sidebar-fill: var(--desktop-sidebar-solid);
+}
+
+:root[data-theme='dark'][data-window-backdrop] {
+  --desktop-sidebar-solid: color-mix(in srgb, #262628 60%, var(--pageBG));
+}
+
+@media (prefers-contrast: more) {
+  :root[data-window-backdrop] {
+    --desktop-sidebar-solid: #f2f2f2;
+  }
+  :root[data-theme='dark'][data-window-backdrop] {
+    --desktop-sidebar-solid: #0e0e0e;
+  }
+}
+
+:root[data-window-backdrop='MICA'],
+:root[data-window-backdrop='ACRYLIC'] {
+  --desktop-sidebar-glass: color-mix(in srgb, var(--pageBG) 52%, transparent);
+  --desktop-sidebar-fill: color-mix(
+    in srgb,
+    var(--desktop-sidebar-glass),
+    var(--desktop-sidebar-solid) var(--window-background-opacity, 100%)
+  );
+}
+
+:root[data-window-backdrop='MICA'][data-window-backdrop-app-background='true'],
+:root[data-window-backdrop='ACRYLIC'][data-window-backdrop-app-background='true'] {
+  --desktop-page-fill: color-mix(in srgb, var(--page-tint, var(--pageBG)) 68%, transparent);
+}
+
+:root[data-window-backdrop] .desktop-frame nav[aria-label='Main'] {
+  background: color-mix(
+    in srgb,
+    var(--desktop-sidebar-fill) var(--window-background-opacity, 100%),
+    transparent
+  ) !important;
+}
+
+:root[data-window-backdrop] .desktop-frame::before,
+:root[data-window-backdrop] .desktop-titlebar-background {
+  background: color-mix(
+    in srgb,
+    var(--desktop-page-fill) var(--window-background-opacity, 100%),
+    transparent
+  ) !important;
+}

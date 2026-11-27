@@ -1,0 +1,34 @@
+{
+  "name": "bitchord-desktop-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.11.2",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --dir desktopApp dev",
+    "dev:frontend": "pnpm --dir desktopApp dev:frontend",
+    "dev:browser": "pnpm --dir desktopApp dev:browser",
+    "build": "pnpm --dir desktopApp build",
+    "build:frontend": "pnpm --dir desktopApp build:frontend",
+    "release": "node scripts/build-release.mjs",
+    "typecheck": "pnpm --dir desktopApp typecheck",
+    "test": "pnpm --dir desktopApp test",
+    "test:release": "node --test tests/release.test.mjs tests/native-packages.test.mjs",
+    "format": "pnpm --dir desktopApp format",
+    "format:check": "pnpm --dir desktopApp format:check",
+    "version:bump": "node scripts/bump-version.mjs",
+    "version:preview": "node scripts/bump-version.mjs --preview",
+    "release:version": "node scripts/release.mjs next-version",
+    "release:notes": "node scripts/release.mjs preview",
+    "release:prepare": "node scripts/release.mjs prepare",
+    "release:validate": "node scripts/release.mjs validate",
+    "release:configure": "node scripts/configure-release.mjs",
+    "release:package": "node scripts/package-release.mjs stage",
+    "release:collect": "node scripts/package-release.mjs collect",
+    "release:publish": "node scripts/publish-release.mjs",
+    "test:bump": "node --test tests/bump-version.test.mjs",
+    "test:release:scripts": "node --test tests/bump-version.test.mjs tests/release.test.mjs tests/native-packages.test.mjs"
+  }
+}

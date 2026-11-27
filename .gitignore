@@ -50,3 +50,18 @@ AGENTS.md
 
 # Claude Code session files (launch configs, worktrees)
 .claude/
+
+# Node / Desktop web
+node_modules/
+dist/
+.playwright-mcp/
+
+# Release version analysis
+.bump-summary.json
+
+# Local service credential screenshot
+desktopApp/bitchord-lastfm.png
+
+# Local browser/preview artifacts
+.tmp-chrome-profile/
+desktopApp/.player-preview/

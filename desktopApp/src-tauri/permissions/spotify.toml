@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "allow-spotify-token-report"
+description = "Receive Spotify session reports from the app-owned Spotify provider windows."
+commands.allow = ["desktop_provider_token"]

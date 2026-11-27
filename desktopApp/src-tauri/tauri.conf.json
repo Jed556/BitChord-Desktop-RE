@@ -1,0 +1,84 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "BitChord",
+  "version": "1.9.1",
+  "identifier": "in.bitchord.standalone",
+  "build": {
+    "beforeDevCommand": "pnpm dev:frontend",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "pnpm build:frontend",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null,
+      "capabilities": [
+        {
+          "identifier": "main",
+          "windows": [
+            "main"
+          ],
+          "permissions": [
+            "core:default",
+            "allow-main-commands"
+          ]
+        },
+        {
+          "identifier": "spotify-session-hook",
+          "local": false,
+          "windows": [
+            "signin",
+            "spotify-service",
+            "popup-*"
+          ],
+          "remote": {
+            "urls": [
+              "https://open.spotify.com/*"
+            ]
+          },
+          "permissions": [
+            "allow-spotify-token-report"
+          ]
+        }
+      ],
+      "headers": {
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Embedder-Policy": "credentialless"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "windows": {
+        "installMode": "quiet"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.icns",
+      "icons/icon.png"
+    ],
+    "shortDescription": "Standalone BitChord music player",
+    "copyright": "BitChord contributors",
+    "licenseFile": "../../LICENSE",
+    "macOS": {
+      "signingIdentity": "-"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

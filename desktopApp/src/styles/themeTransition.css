@@ -1,0 +1,31 @@
+/* Paint both palettes immediately inside snapshots; only the circular mask moves. */
+html.theme-revealing,
+html.theme-revealing *,
+html.theme-revealing *::before,
+html.theme-revealing *::after {
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}
+
+.theme-reveal-layer {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  contain: paint;
+  isolation: isolate;
+  z-index: 2147483647;
+  pointer-events: none !important;
+}
+
+html.theme-revealing .bitchord-tooltip-portal-root,
+html.theme-revealing .amp-tooltip-portal-root {
+  visibility: hidden !important;
+}
+
+.theme-reveal-layer *,
+.theme-reveal-layer *::before,
+.theme-reveal-layer *::after {
+  pointer-events: none !important;
+  animation: none !important;
+  transition: none !important;
+}

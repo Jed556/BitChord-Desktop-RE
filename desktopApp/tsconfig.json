@@ -1,0 +1,33 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["vite/client", "svelte", "node"],
+    "paths": {
+      "@/*": ["./src/*"],
+      "@bitchord/shared/bridge": ["./src/bridge/index.ts"],
+      "@bitchord/shared/*": ["./src/bridge/*"],
+      "@bitchord/shared": ["./src/bridge/index.ts"],
+      "signalsmith-stretch": ["./src/playback/automix/engine/stretch-types.d.ts"]
+    }
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.svelte",
+    "src/**/*.d.ts",
+    "tests/**/*.ts",
+    "tests/**/*.svelte"
+  ],
+  "exclude": ["node_modules", "dist", "src-tauri/target"]
+}

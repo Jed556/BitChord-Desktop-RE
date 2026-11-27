@@ -1,0 +1,260 @@
+/* Mobile materials: tint, an 8 px lens blur and a directional rim.
+   Only the backdrop is sampled; foreground text stays sharp. */
+:root {
+  --glass-solid: #f2f2f5;
+  --glass-fill: #f5f5f7d9;
+  --glass-blur: 20px;
+  --glass-saturation: 1.35;
+  --glass-edge: #ffffffb3;
+  --glass-bottom-edge: #0000000d;
+  --glass-shadow: #2020341a;
+  --glass-sheen: none;
+  --glass-glint: #ffffff00;
+  --glass-top-light: #ffffff00;
+}
+:root[data-theme='dark'],
+[data-full-screen],
+.desktop-player-overlay-surface {
+  --glass-solid: #262628;
+  --glass-fill: #262628e0;
+  --glass-edge: #ffffff26;
+  --glass-bottom-edge: #00000033;
+  --glass-shadow: #00000040;
+}
+/* Liquid Glass (1:1 with mobile LiquidGlass.kt / Kyant0/backdrop):
+   saturate(1.55) -> blur(8px) -> convex SDF lens + chromatic dispersion,
+   thin clear tint (rgba(255,255,255,0.09) in dark, #fafafa @ 36% in light),
+   and a crisp 1px 45deg specular rim (--glass-rim-map from glass.ts). */
+:root[data-glass-mode='liquid'] {
+  --glass-fill: rgba(250, 250, 250, 0.36);
+  --glass-blur: 8px;
+  --glass-saturation: 1.55;
+  --glass-edge: rgba(255, 255, 255, 0.65);
+  --glass-bottom-edge: rgba(255, 255, 255, 0.35);
+  --glass-shadow: rgba(0, 0, 0, 0.12);
+  --glass-rim-strong: rgba(255, 255, 255, 0.72);
+  --glass-rim-soft: rgba(255, 255, 255, 0.14);
+  --glass-rim-width: 1px;
+  --glass-glint: transparent;
+  --glass-outer-stroke: rgba(0, 0, 0, 0.06);
+}
+:root[data-glass-mode='liquid'][data-theme='dark'],
+:root[data-glass-mode='liquid'] [data-full-screen],
+:root[data-glass-mode='liquid'] .desktop-player-overlay-surface {
+  --glass-fill: rgba(255, 255, 255, 0.09);
+  --glass-edge: rgba(255, 255, 255, 0.55);
+  --glass-bottom-edge: rgba(255, 255, 255, 0.25);
+  --glass-shadow: rgba(0, 0, 0, 0.28);
+  --glass-rim-strong: rgba(255, 255, 255, 0.65);
+  --glass-rim-soft: rgba(255, 255, 255, 0.1);
+  --glass-glint: transparent;
+  --glass-outer-stroke: transparent;
+}
+
+/* Large reading surfaces (lyrics, queue) use the same lens and rim with
+   LiquidGlass.kt's 0.40 surface tint and a 12px blur so dense text stays crisp. */
+:root[data-glass-mode='liquid'] [data-glass-surface].glass-panel {
+  --glass-fill: rgba(250, 250, 250, 0.45);
+  --glass-blur: 12px;
+  --glass-saturation: 1.55;
+}
+:root[data-glass-mode='liquid'][data-theme='dark'] [data-glass-surface].glass-panel {
+  --glass-fill: rgba(18, 18, 18, 0.4);
+}
+
+/* Like iPadOS 26 inspectors, the lyrics / queue drawer floats as an inset
+   rounded slab instead of a docked edge-to-edge column, so the lens and rim
+   have edges to work with and the page shows (bent) around it. */
+:root[data-glass-mode='liquid'] .desktop-frame aside.glass-panel,
+:root[data-glass-mode='liquid'] aside.glass-panel {
+  --side-panel-gap: 10px;
+  top: calc(var(--desktop-titlebar-height, 0px) + var(--side-panel-gap));
+  right: var(--side-panel-gap);
+  bottom: var(--side-panel-gap);
+  border-radius: 28px;
+  padding: 18px 16px 12px;
+}
+@media (max-width: 639px) {
+  :root[data-glass-mode='liquid'] aside.glass-panel {
+    left: var(--side-panel-gap);
+    width: auto;
+  }
+}
+/* Keep the player pill clear of the floating drawer. */
+:root[data-glass-mode='liquid'] .player-dock[data-panel-open='true'] {
+  padding-inline-end: calc(var(--side-panel-width) + 30px);
+}
+
+/* Liquid pill: clear surface + refraction on ::before; 45deg specular rim on ::after. */
+:root[data-glass-mode='liquid'] [data-glass-surface].glass-pill::before {
+  background:
+    radial-gradient(
+      circle 72px at var(--glass-light-x, 50%) var(--glass-light-y, -100px),
+      var(--glass-glint),
+      transparent 100%
+    ),
+    var(--glass-fill);
+  -webkit-backdrop-filter: saturate(var(--glass-saturation)) blur(var(--glass-blur))
+    var(--liquid-refraction, blur(0px));
+  backdrop-filter: saturate(var(--glass-saturation)) blur(var(--glass-blur))
+    var(--liquid-refraction, blur(0px));
+  box-shadow:
+    0 0 0 0.5px var(--glass-outer-stroke, rgba(0, 0, 0, 0.06)),
+    0 4px 24px var(--glass-shadow);
+}
+:root[data-glass-mode='liquid'] [data-glass-surface].glass-pill::after,
+:root[data-glass-mode='liquid'] [data-glass-surface].glass-panel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  padding: var(--glass-rim-width);
+  opacity: 1;
+  box-shadow: none;
+  background:
+    radial-gradient(
+      circle 64px at var(--glass-light-x, 50%) var(--glass-light-y, -200px),
+      var(--glass-rim-strong),
+      transparent 100%
+    ),
+    var(
+      --glass-rim-map,
+      linear-gradient(
+        135deg,
+        var(--glass-rim-strong) 0%,
+        var(--glass-rim-soft) 50%,
+        var(--glass-rim-strong) 100%
+      )
+    );
+  background-size: 100% 100%;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  transition: opacity 200ms ease;
+}
+/* Keep mix-blend-mode normal on ::after: non-normal blend modes inside
+   isolation: isolate turn the shell into a Backdrop Root in Chromium, preventing
+   ::before's backdrop-filter from sampling the page behind it. */
+:root[data-glass-mode='liquid'] [data-glass-surface].glass-pill[data-glass-lit]::before {
+  --glass-glint: rgba(255, 255, 255, 0.14);
+}
+:root[data-glass-mode='liquid'][data-theme='dark']
+  [data-glass-surface].glass-pill[data-glass-lit]::before {
+  --glass-glint: rgba(255, 255, 255, 0.1);
+}
+
+/* Includes menus and dialogs portalled outside the app shell. */
+:root[data-glass-performance='true'][data-glass-mode='frosted'] {
+  --glass-blur: 6px;
+  --glass-saturation: 1.1;
+}
+[data-glass-surface] {
+  background: var(--glass-fill) !important;
+  -webkit-backdrop-filter: saturate(var(--glass-saturation)) blur(var(--glass-blur))
+    var(--liquid-refraction, blur(0px));
+  backdrop-filter: saturate(var(--glass-saturation)) blur(var(--glass-blur))
+    var(--liquid-refraction, blur(0px));
+  box-shadow:
+    inset 0.5px 0.5px 0 var(--glass-edge),
+    inset -0.5px -0.5px 0 var(--glass-bottom-edge),
+    0 8px 32px var(--glass-shadow);
+}
+[data-glass-surface].glass-pill {
+  background: transparent !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+[data-glass-surface].glass-pill::before {
+  background: var(--glass-fill);
+  -webkit-backdrop-filter: saturate(var(--glass-saturation)) blur(var(--glass-blur))
+    var(--liquid-refraction, blur(0px));
+  backdrop-filter: saturate(var(--glass-saturation)) blur(var(--glass-blur))
+    var(--liquid-refraction, blur(0px));
+  box-shadow: 0 8px 32px var(--glass-shadow);
+}
+[data-glass-surface].glass-pill::after {
+  box-shadow:
+    inset 0.5px 0.5px 0 var(--glass-edge),
+    inset -0.5px -0.5px 0 var(--glass-bottom-edge);
+  opacity: 1;
+}
+/* Other liquid surfaces (side panel, dialogs, overlays) carry the backdrop-filter
+   directly on the element so it renders correctly during CSS transform animations
+   (fly transitions, scale-in, etc.) unlike ::before-based glass-pill. */
+:root[data-glass-mode='liquid'] [data-glass-surface]:not(.glass-pill) {
+  background: var(--glass-fill) !important;
+  -webkit-backdrop-filter: saturate(var(--glass-saturation)) blur(var(--glass-blur))
+    var(--liquid-refraction, blur(0px));
+  backdrop-filter: saturate(var(--glass-saturation)) blur(var(--glass-blur))
+    var(--liquid-refraction, blur(0px));
+  box-shadow:
+    0 0 0 0.5px var(--glass-outer-stroke, rgba(0, 0, 0, 0.06)),
+    0 4px 24px var(--glass-shadow);
+}
+:root[data-glass-mode='liquid'] [data-glass-surface]:not(.glass-pill):not(.glass-panel) {
+  box-shadow:
+    inset 0.5px 0.5px 0 var(--glass-edge),
+    inset -0.5px -0.5px 0 var(--glass-bottom-edge),
+    0 4px 24px var(--glass-shadow);
+}
+
+/* Reduce blur wins over Liquid Glass, native materials, and utility filters. */
+:root[data-glass-mode='solid'] {
+  --glassMaterialBackground: var(--glass-solid);
+  --glassMaterialBackdropFilter: none;
+  --systemStandardThinMaterialSover: var(--glass-solid);
+  --systemStandardThickMaterialSover: var(--glass-solid);
+}
+:root[data-glass-mode='solid'] [data-glass-surface] {
+  background: var(--glass-solid) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: inset 0 0 0 0.5px var(--labelDivider);
+}
+:root[data-glass-mode='solid'] [data-glass-surface].glass-pill::before {
+  background: var(--glass-solid);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+:root[data-glass-mode='solid'] [data-glass-surface].glass-pill::after,
+:root[data-glass-mode='solid'] [data-glass-surface].glass-panel::after {
+  box-shadow: inset 0 0 0 0.5px var(--labelDivider);
+}
+:root[data-glass-mode='solid']
+  :is(
+    .glass-material,
+    [role='menu'],
+    .dialog,
+    .desktop-player-overlay,
+    .bitchord-tooltip-surface,
+    .amp-tooltip-surface
+  ),
+:root[data-glass-mode='solid'] :is([class*='backdrop-filter:'], [class*='backdrop-blur']),
+:root[data-glass-mode='solid'] .dialog::backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+:root[data-glass-mode='solid'] :is(.bitchord-tooltip-surface, .amp-tooltip-surface) {
+  background: #1e1e1e;
+}
+:root[data-motion-reduced='true'] *,
+:root[data-motion-reduced='true'] *::before,
+:root[data-motion-reduced='true'] *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+  scroll-behavior: auto !important;
+}
+@supports not (backdrop-filter: blur(1px)) {
+  [data-glass-surface],
+  [data-glass-surface].glass-pill::before {
+    background: var(--glass-solid) !important;
+  }
+}

@@ -1,0 +1,7 @@
+node_modules/
+dist/
+releases/
+src-tauri/target/
+.svelte-kit/
+.env.local
+.DS_Store

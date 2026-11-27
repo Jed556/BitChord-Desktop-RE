@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <script>
+      (() => {
+        let theme;
+        try {
+          theme = localStorage.getItem('bitchord:theme');
+        } catch {}
+        document.documentElement.dataset.theme =
+          theme === 'light' || theme === 'dark'
+            ? theme
+            : matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark'
+              : 'light';
+        try {
+          if (
+            JSON.parse(localStorage.getItem('bitchord:desktop-preferences') || '{}').reduceAnimation
+          )
+            document.documentElement.dataset.reduceAnimation = 'true';
+        } catch {}
+      })();
+    </script>
+    <style>
+      /* Inline so the splash is visible while the application bundle loads. */
+      #startup-screen {
+        --startup-bg: #fff;
+        --startup-text: #656565;
+        --startup-track: #e7e7e7;
+        --startup-mark: #252525;
+        position: fixed;
+        inset: 0;
+        z-index: 10030;
+        background: var(--startup-bg);
+        color: var(--startup-text);
+        font:
+          13px/1.5 'DM Sans',
+          system-ui,
+          sans-serif;
+        user-select: none;
+        transition: opacity 240ms ease;
+      }
+      [data-theme='dark'] #startup-screen {
+        --startup-bg: #1f1f1f;
+        --startup-text: #aaa;
+        --startup-track: #ffffff14;
+        --startup-mark: #fff;
+      }
+      .startup-logo {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: 88px;
+        height: 88px;
+        background: var(--startup-mark);
+        mask: url('/src/assets/logo-mark.svg') center / contain no-repeat;
+        transform: translate(-50%, -50%);
+        animation: startup-pulse 1.8s ease-in-out infinite;
+      }
+      .startup-status-area {
+        position: absolute;
+        top: calc(50% + 108px);
+        left: 24px;
+        right: 24px;
+        text-align: center;
+      }
+      #startup-status {
+        margin: 0;
+      }
+      #startup-progress {
+        width: min(200px, 100%);
+        height: 2px;
+        margin: 18px auto 0;
+        border-radius: 2px;
+        overflow: hidden;
+        background: var(--startup-track);
+      }
+      #startup-progress-fill {
+        height: 100%;
+        background: #fa2d48;
+        transform: scaleX(0.02);
+        transform-origin: left;
+        transition: transform 240ms ease;
+      }
+      #startup-screen.startup-finished {
+        opacity: 0;
+      }
+      .startup-titlebar {
+        position: absolute;
+        inset: 0 0 auto;
+        height: 32px;
+        display: flex;
+      }
+      .startup-titlebar[hidden],
+      #startup-retry[hidden] {
+        display: none;
+      }
+      .startup-drag {
+        flex: 1;
+      }
+      .startup-titlebar button {
+        display: grid;
+        place-items: center;
+        width: 46px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: inherit;
+      }
+      .startup-titlebar button:hover {
+        background: var(--startup-track);
+      }
+      .startup-titlebar button:last-child:hover {
+        background: #e81123;
+        color: #fff;
+      }
+      #startup-retry {
+        margin-top: 20px;
+        padding: 7px 16px;
+        border: 1px solid currentColor;
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+      #startup-screen button:focus-visible {
+        outline: 2px solid #fa2d48;
+        outline-offset: -3px;
+      }
+      @keyframes startup-pulse {
+        50% {
+          opacity: 0.65;
+        }
+      }
+      [data-reduce-animation='true'] .startup-logo {
+        animation: none;
+      }
+      [data-reduce-animation='true'] #startup-screen,
+      [data-reduce-animation='true'] #startup-progress-fill {
+        transition: none;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .startup-logo {
+          animation: none;
+        }
+        #startup-screen,
+        #startup-progress-fill {
+          transition: none;
+        }
+      }
+    </style>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1f1f1f" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />
+    <title>BitChord</title>
+    <link rel="icon" type="image/svg+xml" href="/src/assets/logo-mark.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="preload"
+      as="style"
+      onload="
+        this.onload = null;
+        this.rel = 'stylesheet';
+      "
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..800&display=swap"
+    />
+  </head>
+  <body>
+    <div id="startup-screen" aria-label="Starting BitChord">
+      <div class="startup-titlebar" hidden>
+        <div class="startup-drag"></div>
+        <button type="button" aria-label="Minimize window" data-startup-action="minimize">
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M1 6h10" fill="none" stroke="currentColor" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          aria-label="Maximize or restore window"
+          data-startup-action="maximize"
+        >
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+            <rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor" />
+          </svg>
+        </button>
+        <button type="button" aria-label="Close window" data-startup-action="close">
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+            <path d="m1.5 1.5 9 9m0-9-9 9" fill="none" stroke="currentColor" />
+          </svg>
+        </button>
+      </div>
+      <div class="startup-logo" role="img" aria-label="BitChord"></div>
+      <div class="startup-status-area">
+        <p id="startup-status" role="status" aria-live="polite" aria-atomic="true">
+          Starting BitChord…
+        </p>
+        <div
+          id="startup-progress"
+          role="progressbar"
+          aria-label="Startup progress"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          aria-valuenow="2"
+        >
+          <div id="startup-progress-fill"></div>
+        </div>
+        <button id="startup-retry" type="button" hidden>Try again</button>
+      </div>
+    </div>
+    <div
+      id="app"
+      class="h-screen w-screen overflow-hidden flex flex-col"
+      inert
+      aria-hidden="true"
+    ></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

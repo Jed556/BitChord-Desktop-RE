@@ -144,6 +144,8 @@ export interface DiscordPresenceOptions {
   button1Visible: boolean;
   button2Text: string;
   button2Visible: boolean;
+  showAnimatedArtwork?: boolean;
+  animatedArtworkConverter?: string | null;
 }
 
 /** The track being played, as the page reports it. */
@@ -153,9 +155,11 @@ export interface DiscordNowPlaying {
   artist: string;
   album: string | null;
   artworkUrl: string | null;
+  animatedArtworkUrl?: string | null;
   positionMs: number;
   durationMs: number;
   playbackRate: number;
+  audioQuality?: string | null;
 }
 
 /** Pushed by the extension over the event channel (`Bridge.subscribe`). */

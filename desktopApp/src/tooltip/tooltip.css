@@ -1,0 +1,272 @@
+/* BitChord Custom Tooltip Manager Styles (AutoMIDIPlayer style) */
+
+.bitchord-tooltip-portal-root,
+.amp-tooltip-portal-root {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 2147483647;
+}
+
+.bitchord-tooltip-wrapper,
+.amp-tooltip-wrapper {
+  position: fixed;
+  width: max-content;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+  z-index: 2147483647;
+}
+
+.bitchord-tooltip-wrapper.interactive,
+.amp-tooltip-wrapper.interactive {
+  pointer-events: auto;
+}
+
+/* Alignment transforms based on active orientation */
+.bitchord-tooltip-wrapper.pos-top,
+.amp-tooltip-wrapper.pos-top {
+  transform: translate(-50%, -100%);
+}
+
+.bitchord-tooltip-wrapper.pos-bottom,
+.amp-tooltip-wrapper.pos-bottom {
+  transform: translate(-50%, 0);
+}
+
+.bitchord-tooltip-wrapper.pos-left,
+.amp-tooltip-wrapper.pos-left {
+  transform: translate(-100%, -50%);
+}
+
+.bitchord-tooltip-wrapper.pos-right,
+.amp-tooltip-wrapper.pos-right {
+  transform: translate(0, -50%);
+}
+
+/* Inner animation layer */
+.bitchord-tooltip-anim,
+.amp-tooltip-anim {
+  transition:
+    opacity var(--tooltip-anim-duration, 0.18s) cubic-bezier(0.16, 1, 0.3, 1),
+    transform var(--tooltip-anim-duration, 0.18s) cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: center center;
+}
+
+.bitchord-tooltip-anim.is-visible,
+.amp-tooltip-anim.is-visible {
+  opacity: 1;
+  transform: scale(1) translate(0, 0);
+}
+
+.bitchord-tooltip-anim:not(.is-visible).pos-top,
+.amp-tooltip-anim:not(.is-visible).pos-top {
+  opacity: 0;
+  transform: scale(0.95) translateY(4px);
+}
+
+.bitchord-tooltip-anim:not(.is-visible).pos-bottom,
+.amp-tooltip-anim:not(.is-visible).pos-bottom {
+  opacity: 0;
+  transform: scale(0.95) translateY(-4px);
+}
+
+.bitchord-tooltip-anim:not(.is-visible).pos-left,
+.amp-tooltip-anim:not(.is-visible).pos-left {
+  opacity: 0;
+  transform: scale(0.95) translateX(4px);
+}
+
+.bitchord-tooltip-anim:not(.is-visible).pos-right,
+.amp-tooltip-anim:not(.is-visible).pos-right {
+  opacity: 0;
+  transform: scale(0.95) translateX(-4px);
+}
+
+/* Tooltip box styling */
+.bitchord-tooltip-box,
+.amp-tooltip-box {
+  position: relative;
+  display: inline-flex;
+  box-sizing: border-box;
+  max-width: min(var(--tooltip-max-width, 320px), max(0px, calc(100vw - 16px)));
+  max-height: max(0px, calc(100vh - 16px));
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: #f3f4f6;
+}
+
+.bitchord-tooltip-content,
+.amp-tooltip-content {
+  position: relative;
+  min-width: 0;
+  max-height: max(0px, calc(100vh - 24px));
+  clip-path: inset(0);
+}
+
+.bitchord-tooltip-label,
+.amp-tooltip-label {
+  display: block;
+  max-height: max(0px, calc(100vh - 24px));
+  overflow: hidden;
+}
+
+.bitchord-tooltip-surface,
+.amp-tooltip-surface {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  transform-origin: top left;
+  background: rgba(30, 30, 30, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 10px 25px -5px rgba(0, 0, 0, 0.5),
+    0 8px 10px -6px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+/* Danger variant */
+.bitchord-tooltip-box.danger,
+.amp-tooltip-box.danger {
+  color: #ffffff;
+}
+
+.bitchord-tooltip-box.danger .bitchord-tooltip-surface,
+.amp-tooltip-box.danger .amp-tooltip-surface {
+  background: rgba(220, 38, 38, 0.95);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+/* Light theme support */
+:root.light .bitchord-tooltip-box:not(.danger) .bitchord-tooltip-surface,
+html.light .bitchord-tooltip-box:not(.danger) .bitchord-tooltip-surface,
+[data-theme='light'] .bitchord-tooltip-box:not(.danger) .bitchord-tooltip-surface,
+:root.light .amp-tooltip-box:not(.danger) .amp-tooltip-surface,
+html.light .amp-tooltip-box:not(.danger) .amp-tooltip-surface,
+[data-theme='light'] .amp-tooltip-box:not(.danger) .amp-tooltip-surface {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow:
+    0 10px 25px -5px rgba(0, 0, 0, 0.15),
+    0 8px 10px -6px rgba(0, 0, 0, 0.08);
+}
+
+:root.light .bitchord-tooltip-box:not(.danger),
+html.light .bitchord-tooltip-box:not(.danger),
+[data-theme='light'] .bitchord-tooltip-box:not(.danger),
+:root.light .amp-tooltip-box:not(.danger),
+html.light .amp-tooltip-box:not(.danger),
+[data-theme='light'] .amp-tooltip-box:not(.danger) {
+  color: #18181b;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .bitchord-tooltip-anim,
+  .amp-tooltip-anim {
+    transition: none !important;
+  }
+}
+
+.no-animations .bitchord-tooltip-anim,
+.no-animations .amp-tooltip-anim,
+.reduce-animation .bitchord-tooltip-anim,
+.reduce-animation .amp-tooltip-anim {
+  transition: none !important;
+}
+
+/* Arrow indicators */
+.bitchord-tooltip-arrow,
+.amp-tooltip-arrow {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  border: 4px solid transparent;
+}
+
+.bitchord-tooltip-arrow.arrow-top,
+.amp-tooltip-arrow.arrow-top {
+  bottom: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-top-color: rgba(30, 30, 30, 0.95);
+}
+
+:root.light .bitchord-tooltip-arrow.arrow-top,
+html.light .bitchord-tooltip-arrow.arrow-top,
+[data-theme='light'] .bitchord-tooltip-arrow.arrow-top,
+:root.light .amp-tooltip-arrow.arrow-top,
+html.light .amp-tooltip-arrow.arrow-top,
+[data-theme='light'] .amp-tooltip-arrow.arrow-top {
+  border-top-color: rgba(255, 255, 255, 0.96);
+}
+
+.bitchord-tooltip-arrow.arrow-bottom,
+.amp-tooltip-arrow.arrow-bottom {
+  top: -4px;
+  left: 50%;
+  transform: translateX(-50%);
+  border-bottom-color: rgba(30, 30, 30, 0.95);
+}
+
+:root.light .bitchord-tooltip-arrow.arrow-bottom,
+html.light .bitchord-tooltip-arrow.arrow-bottom,
+[data-theme='light'] .bitchord-tooltip-arrow.arrow-bottom,
+:root.light .amp-tooltip-arrow.arrow-bottom,
+html.light .amp-tooltip-arrow.arrow-bottom,
+[data-theme='light'] .amp-tooltip-arrow.arrow-bottom {
+  border-bottom-color: rgba(255, 255, 255, 0.96);
+}
+
+.bitchord-tooltip-arrow.arrow-left,
+.amp-tooltip-arrow.arrow-left {
+  right: -4px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-left-color: rgba(30, 30, 30, 0.95);
+}
+
+:root.light .bitchord-tooltip-arrow.arrow-left,
+html.light .bitchord-tooltip-arrow.arrow-left,
+[data-theme='light'] .bitchord-tooltip-arrow.arrow-left,
+:root.light .amp-tooltip-arrow.arrow-left,
+html.light .amp-tooltip-arrow.arrow-left,
+[data-theme='light'] .amp-tooltip-arrow.arrow-left {
+  border-left-color: rgba(255, 255, 255, 0.96);
+}
+
+.bitchord-tooltip-arrow.arrow-right,
+.amp-tooltip-arrow.arrow-right {
+  left: -4px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-right-color: rgba(30, 30, 30, 0.95);
+}
+
+:root.light .bitchord-tooltip-arrow.arrow-right,
+html.light .bitchord-tooltip-arrow.arrow-right,
+[data-theme='light'] .bitchord-tooltip-arrow.arrow-right,
+:root.light .amp-tooltip-arrow.arrow-right,
+html.light .amp-tooltip-arrow.arrow-right,
+[data-theme='light'] .amp-tooltip-arrow.arrow-right {
+  border-right-color: rgba(255, 255, 255, 0.96);
+}
