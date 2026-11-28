@@ -12,7 +12,7 @@ const SUMMARY_FILE = fileURLToPath(new URL('../.bump-summary.json', import.meta.
 export const VERSION_FILES = versionFiles;
 export const OPTIONAL_VERSION_FILE = 'Cargo.lock';
 const rawGit = (args, options = {}) => execFileSync('git', args, {
-  encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], ...options,
+  encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'], ...options,
 });
 const git = (...args) => rawGit(args).trim();
 const text = path => readFile(path, 'utf8');
@@ -98,7 +98,8 @@ export function findLastBumpCommit(targetAfter = 'HEAD') {
     const message = git('show', '-s', '--format=%B', sha);
     // Re-evaluate the last amended code commit too, so reruns are idempotent and
     // an amended fix/feat classification can be corrected against its parent.
-    if (parent && !isBotOrSkipCommit(message) && getCommitBumpType(message)) return parent;
+    // Never backtrack before the commit that first introduced the desktop package.
+    if (parent && getVersionAtCommit(parent) && !isBotOrSkipCommit(message) && getCommitBumpType(message)) return parent;
     return sha; // Initial version, explicit manual version, or legacy bump commit.
   }
   return taggedCommit;

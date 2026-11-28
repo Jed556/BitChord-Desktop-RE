@@ -69,7 +69,7 @@ jobs:
       - uses: orhun/git-cliff-action@v4
         with:
           version: v2.14.2
-          args: --offline --unreleased --tag desktop-v0.0.0
+          args: --offline --tag desktop-v0.0.0 HEAD~1..HEAD
         env:
           OUTPUT: dist/git-cliff-bootstrap.md
       - name: Verify release tooling

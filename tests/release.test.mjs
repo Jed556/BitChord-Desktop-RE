@@ -492,6 +492,140 @@ test('beta notes include only changes since the previous release while stable no
   assert.ok(compareReleaseVersions('1.10.1-beta', '1.10.0') > 0);
 });
 
+test('first release in a forked repo bounds git-cliff notes to desktop history and silences missing-ref noise', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'bitchord-fork-test-'));
+  t.after(() => {
+    assert.ok(resolve(directory).startsWith(`${resolve(tmpdir())}\\bitchord-fork-test-`) || resolve(directory).startsWith(`${resolve(tmpdir())}/bitchord-fork-test-`));
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const git = (...args) => execFileSync('git', args, { cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('init', '-b', 'main');
+  git('config', 'user.name', 'Test');
+  git('config', 'user.email', 'test@example.com');
+  writeFileSync(join(directory, 'README.md'), 'upstream');
+  git('add', 'README.md');
+  git('commit', '-m', 'feat: upstream android feature');
+  git('tag', 'v1.10');
+  git('commit', '--allow-empty', '-m', 'fix: upstream android bugfix');
+  const upstreamEndSha = git('rev-parse', 'HEAD');
+
+  mkdirSync(join(directory, 'scripts'));
+  mkdirSync(join(directory, 'desktopApp/src-tauri'), { recursive: true });
+  mkdirSync(join(directory, 'dist'));
+  for (const name of ['release.mjs', 'release-lib.mjs', 'release-config.mjs']) {
+    cpSync(new URL(`../scripts/${name}`, import.meta.url), join(directory, 'scripts', name));
+  }
+  writeFileSync(join(directory, '.gitignore'), 'dist/\nRELEASE.md\n');
+  writeFileSync(join(directory, 'desktopApp/package.json'), JSON.stringify({ version: '1.9.1' }));
+  writeFileSync(join(directory, 'desktopApp/src-tauri/tauri.conf.json'), JSON.stringify({ version: '1.9.1' }));
+  writeFileSync(join(directory, 'desktopApp/src-tauri/Cargo.toml'), `[package]\nname = "${config.cargoPackage}"\nversion = "1.9.1"\n`);
+  writeFileSync(join(directory, 'desktopApp/src-tauri/Cargo.lock'), `version = 4\n\n[[package]]\nname = "${config.cargoPackage}"\nversion = "1.9.1"\n`);
+  git('add', '.');
+  git('commit', '-m', 'Initial Desktop RE commit');
+  git('commit', '--allow-empty', '-m', 'fix: desktop playback fix');
+
+  writeFileSync(join(directory, 'dist/mock-cliff-fork.mjs'), `
+    import childProcess from 'node:child_process';
+    import { writeFileSync } from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const original = childProcess.execFileSync;
+    childProcess.execFileSync = (command, args, options) => {
+      if (command === process.env.GIT_CLIFF_BIN) {
+        writeFileSync(process.env.ARGS_FILE, JSON.stringify(args));
+        const range = args.find(arg => arg.includes('..HEAD'));
+        const log = range ? original('git', ['log', '--reverse', '--format=%H%x1f%s', range], { encoding: 'utf8' }).trim() : '';
+        const commits = log ? log.split(/\\r?\\n/).map(line => {
+          const [id, subject] = line.split('\\x1f');
+          const m = /^([a-z]+):\\s*(.+)$/.exec(subject);
+          const group = m?.[1] === 'feat' ? "What's New?" : m?.[1] === 'fix' ? 'Bug Fixes' : 'Hidden';
+          return { id, group, message: m?.[2] || subject };
+        }) : [];
+        return JSON.stringify([{ version: args[args.indexOf('--tag') + 1], commits }]);
+      }
+      return original(command, args, options);
+    };
+    syncBuiltinESMExports();
+  `);
+
+  const argsFile = join(directory, 'dist/cliff-args.json');
+  const result = spawnSync(process.execPath, [
+    '--import', pathToFileURL(join(directory, 'dist/mock-cliff-fork.mjs')).href,
+    'scripts/release.mjs', 'prepare', 'current',
+  ], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      BUILD_ONLY: 'true',
+      BETA_RELEASE: 'false',
+      SOURCE_BRANCH: 'main',
+      GITHUB_TOKEN: '',
+      GITHUB_REPOSITORY: 'example/app',
+      GITHUB_OUTPUT: join(directory, 'dist/github-output'),
+      GIT_CLIFF_BIN: 'mock-git-cliff',
+      ARGS_FILE: argsFile,
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stderr, /fatal: Needed a single revision/);
+  const cliffArgs = JSON.parse(readFileSync(argsFile, 'utf8'));
+  assert.ok(cliffArgs.includes(`${upstreamEndSha}..HEAD`), JSON.stringify(cliffArgs));
+  assert.ok(!cliffArgs.includes('--unreleased'), JSON.stringify(cliffArgs));
+  const notes = readFileSync(join(directory, 'RELEASE.md'), 'utf8');
+  assert.match(notes, /desktop playback fix/);
+  assert.doesNotMatch(notes, /upstream android/);
+});
+
+test('prepare current retries cleanly on an existing stable tag without committed RELEASE.md', t => {
+  const { directory, git } = releaseRepository(t, '1.9.1');
+  git('rm', 'RELEASE.md');
+  git('commit', '-m', 'chore: untrack release notes');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('tag', `${config.tagPrefix}1.9.1`);
+
+  writeFileSync(join(directory, 'dist/mock-retry.mjs'), `
+    import childProcess from 'node:child_process';
+    import { appendFileSync } from 'node:fs';
+    import { syncBuiltinESMExports } from 'node:module';
+    const original = childProcess.execFileSync;
+    childProcess.execFileSync = (command, args, options) => {
+      if (command === process.env.GIT_CLIFF_BIN) return JSON.stringify([{ version: args[args.indexOf('--tag') + 1], commits: [] }]);
+      if (command === 'git' && args[0] === 'push') {
+        appendFileSync(process.env.PUSH_LOG, JSON.stringify(args) + '\\n');
+        return '';
+      }
+      return original(command, args, options);
+    };
+    syncBuiltinESMExports();
+  `);
+
+  const pushLog = join(directory, 'dist/retry-pushes.jsonl');
+  writeFileSync(pushLog, '');
+  const result = spawnSync(process.execPath, [
+    '--import', pathToFileURL(join(directory, 'dist/mock-retry.mjs')).href,
+    'scripts/release.mjs', 'prepare', 'current',
+  ], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      BUILD_ONLY: 'false',
+      BETA_RELEASE: 'false',
+      SOURCE_BRANCH: 'main',
+      GITHUB_TOKEN: '',
+      GITHUB_REPOSITORY: 'example/app',
+      GITHUB_OUTPUT: join(directory, 'dist/github-output'),
+      PUSH_LOG: pushLog,
+      GIT_CLIFF_BIN: 'mock-git-cliff',
+    },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(readFileSync(pushLog, 'utf8'), '');
+  const generated = readFileSync(join(directory, 'RELEASE.md'), 'utf8');
+  assert.ok(generated.startsWith(`<!-- release-prepared: ${config.tagPrefix}1.9.1 -->\n`));
+  assert.equal(readFileSync(join(directory, 'dist/release-input/RELEASE.md'), 'utf8'), generated);
+});
+
 test('version synchronization changes only the desktop Cargo package', () => {
   const source = `[[package]]\nname = "unrelated-core"\nversion = "0.1.0"\n\n[[package]]\nname = "${config.cargoPackage}"\nversion = "1.9.1"\ndependencies = []\n`;
   assert.equal(replaceCargoVersion(source, config.cargoPackage, '1.10.0'), source.replace('"1.9.1"', '"1.10.0"'));

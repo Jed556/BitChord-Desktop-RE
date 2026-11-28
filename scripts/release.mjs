@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile, writeFile, appendFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -6,12 +7,23 @@ import { config, versionFiles } from './release-config.mjs';
 import { releaseVersion, compareReleaseVersions, nextReleaseVersion, replaceCargoVersion, renderNotes } from './release-lib.mjs';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
-const run = (command, args) => execFileSync(command, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
+const run = (command, args) => execFileSync(command, args, {
+  encoding: 'utf8',
+  maxBuffer: 32 * 1024 * 1024,
+  stdio: ['ignore', 'pipe', 'inherit'],
+}).trim();
 const git = (...args) => run('git', args);
-const existsRef = ref => { try { return git('rev-parse', '--verify', ref); } catch { return null; } };
+const existsRef = ref => { try { return git('rev-parse', '--quiet', '--verify', ref); } catch { return null; } };
 const isAncestor = (ancestor, descendant) => {
   try { git('merge-base', '--is-ancestor', ancestor, descendant); return true; } catch { return false; }
 };
+
+function desktopHistoryBaseline() {
+  const firstDesktopCommit = git('log', '--first-parent', '--reverse', '--format=%H', 'HEAD', '--', config.packageFile)
+    .split('\n')
+    .filter(Boolean)[0];
+  return firstDesktopCommit ? existsRef(`${firstDesktopCommit}^1`) : null;
+}
 const text = path => readFile(path, 'utf8');
 
 function releaseAnchor(tagName, mergedTags) {
@@ -115,9 +127,12 @@ async function notes(version, repo) {
   const args = ['--config', 'cliff.toml', '--tag', tag, '--use-branch-tags', '--context'];
   // Pre-release notes cover only commits since the previous release (stable or
   // pre-release); stable notes aggregate everything since the previous stable tag.
+  // When no desktop release tag exists yet, bound notes to the first commit that
+  // introduced the desktop package so upstream Android history is never scanned.
   // Avoid --unreleased with an explicit range because git-cliff lets --unreleased
   // override the range back to the latest tag matching cliff.toml's tag_pattern.
-  if (previousEntry) args.push(`${previousEntry.anchor}..HEAD`);
+  const baseline = previousEntry ? previousEntry.anchor : desktopHistoryBaseline();
+  if (baseline) args.push(`${baseline}..HEAD`);
   else args.push('--unreleased');
   if (process.env.GITHUB_TOKEN) args.push('--github-repo', repo);
   else args.push('--offline');
@@ -169,6 +184,9 @@ export async function main(argv = process.argv.slice(2)) {
       const detachedBeta = isCurrent && beta && release[0] && !/\s/.test(release[0]) && release[1] === `chore(release): ${tag}`;
       git('merge-base', '--is-ancestor', detachedBeta ? release[0] : existing, `refs/remotes/origin/${branch}`);
       git('checkout', '--detach', existing);
+      if (isCurrent && !beta && !existsSync('RELEASE.md')) {
+        await writeFile('RELEASE.md', await notes(version, repo));
+      }
       await validate(version);
       await output(version, tag, existing);
     } else {

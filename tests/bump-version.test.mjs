@@ -557,3 +557,44 @@ test('stale pushes and explicit leases protect concurrent remote commits', t => 
   assert.doesNotMatch(summary.stdout, /Amended commits pushed/);
 });
 
+test('bump-version stops at desktop package intro commit even when titled with feat prefix', t => {
+  const directory = mkdtempSync(join(tmpdir(), 'amp-bump-fork-test-'));
+  t.after(() => {
+    assert.ok(resolve(directory).startsWith(`${resolve(tmpdir())}\\amp-bump-fork-test-`) || resolve(directory).startsWith(`${resolve(tmpdir())}/amp-bump-fork-test-`));
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const git = (...args) => execFileSync('git', args, { cwd: directory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('init', '-b', 'main');
+  git('config', 'user.name', 'Test User');
+  git('config', 'user.email', 'test@example.com');
+  writeFileSync(join(directory, 'README.md'), 'upstream');
+  git('add', 'README.md');
+  git('commit', '-m', 'feat!: upstream breaking change');
+  const upstreamSha = git('rev-parse', 'HEAD');
+
+  mkdirSync(join(directory, 'scripts'));
+  mkdirSync(join(directory, 'desktopApp/src-tauri'), { recursive: true });
+  for (const name of ['bump-version.mjs', 'release-config.mjs', 'release-lib.mjs']) {
+    cpSync(new URL(`../scripts/${name}`, import.meta.url), join(directory, 'scripts', name));
+  }
+  writeFileSync(join(directory, 'desktopApp/package.json'), JSON.stringify({ name: 'bitchord-desktop', version: '1.9.1' }, null, 2));
+  writeFileSync(join(directory, 'desktopApp/src-tauri/tauri.conf.json'), JSON.stringify({ productName: 'BitChord Desktop RE', version: '1.9.1' }, null, 2));
+  writeFileSync(join(directory, 'desktopApp/src-tauri/Cargo.toml'), `[package]\nname = "bitchord-desktop"\nversion = "1.9.1"\n`);
+  writeFileSync(join(directory, 'desktopApp/src-tauri/Cargo.lock'), `version = 4\n\n[[package]]\nname = "bitchord-desktop"\nversion = "1.9.1"\n`);
+  git('add', '.');
+  git('commit', '-m', 'feat: initial desktop port');
+  const introSha = git('rev-parse', 'HEAD');
+
+  git('commit', '--allow-empty', '-m', 'fix: repair desktop startup');
+  const result = spawnSync(process.execPath, ['scripts/bump-version.mjs', '--commit'], {
+    cwd: directory,
+    encoding: 'utf8',
+    env: { ...process.env, GITHUB_TOKEN: '', GITHUB_EVENT_PATH: '', BEFORE_SHA: '', AFTER_SHA: '', HEAD_COMMIT_MESSAGE: '', HEAD_COMMIT_AUTHOR: '', BRANCH_NAME: 'main' },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stdout.includes('Bumping version: 1.9.1 -> 1.9.2'), result.stdout);
+  assert.equal(git('rev-parse', 'HEAD~2'), upstreamSha);
+  assert.equal(git('rev-parse', 'HEAD^'), introSha);
+  assertVersionAt(git, 'HEAD', '1.9.2');
+});
+
