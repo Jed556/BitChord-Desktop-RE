@@ -27,6 +27,8 @@ Built with Tauri, Rust, and Svelte 5 to favor the lowest possible memory and CPU
 
 <br/>
 
+<img width="1120" height="700" alt="bitchord-showcase" src="https://github.com/user-attachments/assets/35d8f9cd-8873-4cd1-92f3-2bb5e6ade2fb" />
+
 > [!IMPORTANT]
 > BitChord Desktop RE is not affiliated with, endorsed by, or connected to YouTube or Google in any way. Use it at your own discretion.
 
