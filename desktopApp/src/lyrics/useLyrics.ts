@@ -41,7 +41,7 @@ function reportState(videoId: string, source: LyricsSourceId, state: SourceState
 }
 
 /** The playing track's lyrics, from the provider chain or the provider picked for it. */
-export function useLyrics() {
+export function useLyrics(options?: { enabled?: () => boolean }) {
   const prefs = observe(useDesktopPreferences),
     playerState = observe(usePlayer),
     ui = observe(useLyricsUi),
@@ -60,7 +60,11 @@ export function useLyrics() {
         settings.current.order.filter((id) => !settings.current.disabled.includes(id)).join(','),
         settings.current.preferSyllables,
       ],
-      enabled: prefs.current.values.syncedLyrics && !!np?.videoId && !!np?.title,
+      enabled:
+        (options?.enabled ? options.enabled() : true) &&
+        prefs.current.values.syncedLyrics &&
+        !!np?.videoId &&
+        !!np?.title,
       staleTime: Infinity,
       gcTime: 5 * 60_000,
       retry: false,

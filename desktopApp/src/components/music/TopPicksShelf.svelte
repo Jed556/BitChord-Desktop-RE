@@ -10,6 +10,7 @@
   import { reportDeviceError } from '@/desktop/deviceLibrary';
   import { useI18n } from '@/desktop/i18n';
   import { artworkAtPixels } from '@/lib/artwork';
+  import { useWindowFocused } from '@/lib/documentVisibility.svelte';
   import { horizontalFade } from '@/lib/horizontalFade';
   import { observe } from '@/lib/reactivity.svelte';
   import { horizontalScroll } from '@/lib/useHorizontalScroll';
@@ -34,12 +35,15 @@
 
   const ui = observe(useUi);
   const motionAllowed = useMotionAllowed();
+  const windowFocused = useWindowFocused();
   const i18n = useI18n();
 
+  let sectionEl = $state<HTMLElement>();
   let list = $state<HTMLUListElement>();
   let edges = $state({ start: true, end: true });
   let activatingId = $state<string | null>(null);
   let settled = $state(true);
+  let shelfInView = $state(true);
   let visibleIds = $state<string[]>([]);
   let motionClips = $state<Record<string, { url: string; fallbackUrl?: string | null } | null>>({});
   let contextMenu = $state<MusicMenuState | null>(null);
@@ -86,7 +90,15 @@
 
   // Only one visible motion-capable Top Pick card may play video at a time once scrolling settles.
   const clipOwner = $derived.by(() => {
-    if (!feedReady || !settled || ui.current.fullScreen || !motionAllowed.current || !picks?.length)
+    if (
+      !feedReady ||
+      !settled ||
+      !shelfInView ||
+      !windowFocused.current ||
+      ui.current.fullScreen ||
+      !motionAllowed.current ||
+      !picks?.length
+    )
       return null;
     for (const id of visibleIds) {
       const pick = picks.find((p) => p.id === id);
@@ -165,6 +177,20 @@
     return () => ro.disconnect();
   });
 
+  $effect(() => {
+    const el = sectionEl;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const root = document.getElementById('scrollable-page');
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry) shelfInView = entry.isIntersecting;
+      },
+      { root, threshold: 0.01 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  });
+
   async function handleSelect(pick: TopPick) {
     if (activatingId) return;
     activatingId = pick.id;
@@ -202,7 +228,7 @@
     </div>
   </section>
 {:else if picks && picks.length > 0}
-  <section class={shelfSection} data-top-picks-shelf>
+  <section bind:this={sectionEl} class={shelfSection} data-top-picks-shelf>
     <div class={shelfHeader}>
       <h2 class="type-title-2-emphasized">
         {i18n.t('top_picks_for_you', 'Top Picks for You')}
@@ -334,7 +360,7 @@
                     {#if activeMotion}
                       <MotionArtwork
                         motion={activeMotion}
-                        playing={true}
+                        playing={windowFocused.current && shelfInView && !ui.current.fullScreen}
                         class="pointer-events-none absolute inset-0 size-full object-cover"
                       />
                     {/if}
@@ -356,7 +382,7 @@
                   {#if activeMotion}
                     <MotionArtwork
                       motion={activeMotion}
-                      playing={true}
+                      playing={windowFocused.current && shelfInView && !ui.current.fullScreen}
                       class="pointer-events-none absolute inset-0 size-full object-cover"
                     />
                   {/if}

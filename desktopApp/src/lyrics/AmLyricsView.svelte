@@ -6,14 +6,21 @@
   import { getAudio, getPlayhead, usePlayer } from '@/state/player';
   import { preferences } from '@/desktop/preferences';
   import { readableStore } from '@/lib/reactivity.svelte';
+  import { useDocumentVisible } from '@/lib/documentVisibility.svelte';
   import { LyricClock } from './clock';
   import QueryState from '@/components/common/QueryState.svelte';
   const query = useLyrics(),
     translated = useTranslatedLyrics(() => query.data?.ttml),
     font = useLyricFont();
+  const docVisible = useDocumentVisible();
   const player = readableStore(usePlayer);
   let host: HTMLDivElement;
-  type LyricElement = HTMLElement & { ttml?: string; currentTime: number; fontFamily?: string };
+  type LyricElement = HTMLElement & {
+    ttml?: string;
+    currentTime: number;
+    interpolate: boolean;
+    fontFamily?: string;
+  };
   let element = $state.raw<LyricElement | null>(null);
   $effect(() => {
     const ttml = translated.ttml;
@@ -37,28 +44,73 @@
   });
   $effect(() => {
     $player.deck;
+    const visible = docVisible.current;
     const lyrics = element,
       audio = getAudio();
-    if (!lyrics || !audio) return;
+    if (!visible || !lyrics || !audio) {
+      if (lyrics) lyrics.interpolate = false;
+      return;
+    }
     const clock = new LyricClock((getPlayhead()?.sec ?? 0) * 1000);
     let frame = 0,
+      timer: ReturnType<typeof setTimeout> | null = null,
       discontinuity = 0;
-    const seek = () => {
-      discontinuity++;
+    const clearLoop = () => {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
     };
-    audio.addEventListener('seeking', seek);
     const tick = (now: number) => {
+      frame = 0;
       const playhead = getPlayhead();
       const position = Math.trunc((playhead?.sec ?? 0) * 1000);
-      if (!playhead || playhead.paused) clock.hold(position, now);
+      if (!playhead || playhead.paused) {
+        lyrics.interpolate = false;
+        clock.hold(position, now);
+        lyrics.currentTime = Math.max(0, position - preferences().lyricsOffsetMs);
+        return;
+      }
       const current = clock.frame(now, position, now, discontinuity);
       lyrics.currentTime = Math.max(0, current - preferences().lyricsOffsetMs);
+      timer = setTimeout(() => {
+        timer = null;
+        frame = requestAnimationFrame(tick);
+      }, 32);
+    };
+    const hold = () => {
+      clearLoop();
+      lyrics.interpolate = false;
+      const position = Math.trunc((getPlayhead()?.sec ?? audio.currentTime) * 1000);
+      clock.hold(position, performance.now());
+      lyrics.currentTime = Math.max(0, position - preferences().lyricsOffsetMs);
+    };
+    const resume = () => {
+      clearLoop();
+      lyrics.interpolate = true;
+      clock.restart();
       frame = requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
+    const seek = () => {
+      discontinuity++;
+      if (audio.paused) hold();
+    };
+    audio.addEventListener('seeking', seek);
+    audio.addEventListener('seeked', seek);
+    audio.addEventListener('pause', hold);
+    audio.addEventListener('play', resume);
+    if (audio.paused && !$player.mixing) hold();
+    else resume();
     return () => {
-      cancelAnimationFrame(frame);
+      clearLoop();
       audio.removeEventListener('seeking', seek);
+      audio.removeEventListener('seeked', seek);
+      audio.removeEventListener('pause', hold);
+      audio.removeEventListener('play', resume);
     };
   });
 </script>

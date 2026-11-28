@@ -22,14 +22,20 @@
     type SlotState,
   } from './currentLyric';
 
-  let { onOpen }: { onOpen?: () => void } = $props();
+  let { onOpen, paused = false }: { onOpen?: () => void; paused?: boolean } = $props();
 
   const playerStore = readableStore(usePlayer);
   const preferencesStore = readableStore(useDesktopPreferences);
   const translationStore = readableStore(useLyricsTranslationStore);
   const docVisible = useDocumentVisible();
 
-  const lyrics = useLyrics();
+  const enabled = $derived($preferencesStore.values.syncedLyrics);
+  const offsetMs = $derived($preferencesStore.values.lyricsOffsetMs);
+  const videoId = $derived($playerStore.nowPlaying?.videoId ?? '');
+  const deck = $derived($playerStore.deck);
+  const mixing = $derived($playerStore.mixing);
+
+  const lyrics = useLyrics({ enabled: () => !paused });
 
   interface RegisteredUnit {
     el: HTMLSpanElement;
@@ -58,11 +64,6 @@
     synced: false,
   });
 
-  const enabled = $derived($preferencesStore.values.syncedLyrics);
-  const offsetMs = $derived($preferencesStore.values.lyricsOffsetMs);
-  const videoId = $derived($playerStore.nowPlaying?.videoId ?? '');
-  const deck = $derived($playerStore.deck);
-  const mixing = $derived($playerStore.mixing);
   const rawLines = $derived(lyrics.data?.lines.map((l) => l.text) ?? []);
 
   $effect(() => {
@@ -243,6 +244,9 @@
     void $translationStore.translations;
     void $translationStore.romanizations;
     const visible = docVisible.current;
+    const isPaused = paused;
+    const isEnabled = enabled;
+    const hasSynced = Boolean(lyrics.data?.synced);
     const audio = getAudio();
     const clock = new LyricClock((getPlayhead()?.sec ?? audio?.currentTime ?? 0) * 1000);
     let frame = 0;
@@ -263,7 +267,7 @@
     };
 
     const scheduleLoop = () => {
-      if (!visible) return;
+      if (!visible || isPaused || !isEnabled || !hasSynced) return;
       const delay = activeSlot.kind === 'lyric' ? 33 : 150;
       timer = setTimeout(() => {
         timer = null;
@@ -379,7 +383,7 @@
       cancelLoop();
       clock.restart();
       lastTickMs = -Infinity;
-      if (visible) frame = requestAnimationFrame(tickFrame);
+      if (visible && !isPaused && isEnabled && hasSynced) frame = requestAnimationFrame(tickFrame);
     };
 
     const onSeeking = () => {
@@ -387,16 +391,21 @@
       if (!audio || audio.paused) hold();
     };
 
-    if (!visible) return;
+    if (!visible || isPaused || !isEnabled || !hasSynced) return;
 
     if (audio) {
       audio.addEventListener('seeking', onSeeking);
       audio.addEventListener('seeked', onSeeking);
       audio.addEventListener('pause', hold);
       audio.addEventListener('play', resume);
-      if (audio.paused) untrack(hold);
+      if (audio.paused && !mixing) untrack(hold);
       else resume();
     } else {
+      const head = getPlayhead();
+      if (!head || head.paused) {
+        untrack(hold);
+        return;
+      }
       frame = requestAnimationFrame(tickFrame);
     }
 

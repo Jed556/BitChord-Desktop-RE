@@ -3,6 +3,7 @@
   import type { TopPickMoodId } from '@/data/music/topPicks';
   import { useReducedMotion } from '@/data/spotify/canvas';
   import { useDesktopPreferences } from '@/desktop/preferences';
+  import { useWindowFocused } from '@/lib/documentVisibility.svelte';
   import { observe } from '@/lib/reactivity.svelte';
   import { useWindowMemory } from '@/lib/memoryManager';
   import { useUi } from '@/state/ui';
@@ -30,10 +31,11 @@
   const prefs = observe(useDesktopPreferences);
   const reducedMotion = useReducedMotion();
 
+  const windowFocused = useWindowFocused();
+
   let canvas = $state<HTMLCanvasElement>();
   let visible = $state(true);
   let scrolling = $state(false);
-  let docHidden = $state(typeof document !== 'undefined' ? document.hidden : false);
   const suspended = $derived(memory.current.imagesSuspended);
 
   const periodMs = $derived(
@@ -44,7 +46,7 @@
     !still &&
       visible &&
       !scrolling &&
-      !docHidden &&
+      windowFocused.current &&
       !suspended &&
       !ui.current.fullScreen &&
       !prefs.current.values.reduceAnimation &&
@@ -120,28 +122,12 @@
     root?.addEventListener('scroll', onScroll, { passive: true });
     horizScroll?.addEventListener('scroll', onScroll, { passive: true });
 
-    let nativeHidden = false;
-    const syncDocHidden = () => {
-      docHidden = document.hidden || nativeHidden;
-    };
-    const onNativeVisibility = (event: Event) => {
-      const detail = (event as CustomEvent<{ hidden?: boolean }>).detail;
-      if (typeof detail?.hidden === 'boolean') {
-        nativeHidden = detail.hidden;
-        syncDocHidden();
-      }
-    };
-    document.addEventListener('visibilitychange', syncDocHidden);
-    window.addEventListener('bitchord:window-visibility', onNativeVisibility);
-
     return () => {
       clearTimeout(scrollTimer);
       resizeObserver.disconnect();
       io.disconnect();
       root?.removeEventListener('scroll', onScroll);
       horizScroll?.removeEventListener('scroll', onScroll);
-      document.removeEventListener('visibilitychange', syncDocHidden);
-      window.removeEventListener('bitchord:window-visibility', onNativeVisibility);
     };
   });
 
@@ -169,25 +155,30 @@
   $effect(() => {
     if (!shouldAnimate) return;
     let rafId = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
     let lastTime: number | null = null;
-    let lastPaint = 0;
     const FRAME_INTERVAL_MS = 1000 / 24;
     const p = Math.max(1000, periodMs);
 
     const tick = (now: number) => {
-      rafId = requestAnimationFrame(tick);
-      if (lastPaint !== 0 && now - lastPaint < FRAME_INTERVAL_MS) return;
-      lastPaint = now;
+      rafId = 0;
       if (lastTime !== null) {
         const dt = Math.min(200, Math.max(0, now - lastTime));
         phase = (phase + dt / p) % 1;
       }
       lastTime = now;
       renderFrame();
+      timer = setTimeout(() => {
+        timer = null;
+        rafId = requestAnimationFrame(tick);
+      }, FRAME_INTERVAL_MS);
     };
 
     rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      if (timer !== null) clearTimeout(timer);
+    };
   });
 </script>
 

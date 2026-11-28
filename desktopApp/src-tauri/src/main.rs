@@ -261,6 +261,7 @@ fn main() {
             providers::desktop_provider_token,
             shell::desktop_set_backdrop,
             shell::desktop_shell_sync,
+            memory::desktop_trim_idle_memory,
             updates::desktop_update_prepare,
             updates::desktop_update_download,
             updates::desktop_update_install,
@@ -410,12 +411,19 @@ fn main() {
                         }
                     }
                 }
-                if matches!(event, tauri::WindowEvent::Focused(true))
-                    && !window.is_minimized().unwrap_or(false)
-                    && window.is_visible().unwrap_or(false)
-                {
+                if let tauri::WindowEvent::Focused(focused) = event {
                     if let Some(main_win) = window.app_handle().get_webview_window("main") {
-                        memory::set_window_low_memory(&main_win, false);
+                        let _ = main_win.eval(format!(
+                            "window.dispatchEvent(new CustomEvent('bitchord:window-focus', {{ detail: {{ focused: {} }} }}))",
+                            if *focused { "true" } else { "false" }
+                        ));
+                        if *focused
+                            && !window.is_minimized().unwrap_or(false)
+                            && window.is_visible().unwrap_or(false)
+                        {
+                            memory::restore_normal_memory_if_idle(&main_win);
+                            memory::set_window_low_memory(&main_win, false);
+                        }
                     }
                 }
             }

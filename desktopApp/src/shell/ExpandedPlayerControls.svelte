@@ -10,12 +10,14 @@
   let {
     quality,
     threeButton = true,
+    active = true,
   }: {
     quality?: Snippet;
     threeButton?: boolean;
+    active?: boolean;
   } = $props();
 
-  const scrubber = useScrubber();
+  const scrubber = useScrubber({ active: () => active });
   const playerStore = readableStore(usePlayer);
 
   const hasTrack = $derived($playerStore.nowPlaying !== null);

@@ -251,8 +251,22 @@ function sample(): void {
 
 /** Runs for the app's lifetime (AppShell). */
 export function startHistoryReporting(): () => void {
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const syncTimer = () => {
+    const active =
+      usePlayer.getState().status === 'playing' && useHistorySettings.getState().share;
+    if (active && !timer) {
+      timer = setInterval(sample, SAMPLE_MS);
+    } else if (!active && timer) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  };
   const offPlayer = usePlayer.subscribe((state, before) => {
-    if (state.nowPlaying?.videoId !== before.nowPlaying?.videoId || state.status !== before.status) sample();
+    if (state.nowPlaying?.videoId !== before.nowPlaying?.videoId || state.status !== before.status) {
+      sample();
+      syncTimer();
+    }
   });
   // Switched off mid-play: this play stops being reported, as if it had never been shared.
   const offSettings = useHistorySettings.subscribe((state) => {
@@ -260,8 +274,9 @@ export function startHistoryReporting(): () => void {
       session = null;
       opening = null;
     }
+    syncTimer();
   });
-  const timer = setInterval(sample, SAMPLE_MS);
+  syncTimer();
   const onHide = () => {
     if (document.visibilityState === 'hidden' && session) void flush(session, session.heard);
   };

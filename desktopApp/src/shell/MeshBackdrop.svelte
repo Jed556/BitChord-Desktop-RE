@@ -6,7 +6,11 @@
   import { GRID, meshPalette, type Rgb } from '@/lib/meshPalette';
   import { useDocumentVisible } from '@/lib/documentVisibility.svelte';
 
-  let { artworkUrl, playing }: { artworkUrl: string | null; playing: boolean } = $props();
+  let {
+    artworkUrl,
+    playing,
+    hidden = false,
+  }: { artworkUrl: string | null; playing: boolean; hidden?: boolean } = $props();
 
   const preferences = readableStore(useDesktopPreferences);
   const p = $derived($preferences.values);
@@ -253,11 +257,12 @@ void main() {
 
   const osReduced = useReducedMotion();
   const visible = useDocumentVisible();
+  const active = $derived(visible.current && !hidden);
   const still = $derived(osReduced.current || p.reduceAnimation || p.reduceDynamicBlur);
   const animate = $derived(playing && !still);
 
   $effect(() => {
-    if (!visible.current) {
+    if (!active) {
       webglRetries = 0;
       fallback = false;
     }
@@ -271,7 +276,7 @@ void main() {
   });
 
   $effect(() => {
-    if (!visible.current) return;
+    if (!active) return;
     const el = canvasEl;
     if (!el) return;
     const useCanvas = fallback || p.playerTheme === 'legacy';
@@ -380,7 +385,7 @@ void main() {
   aria-hidden="true"
   data-fallback={fallback || undefined}
 >
-  {#if visible.current}
+  {#if active}
     {#key `${generation}-${fallback}-${p.playerTheme === 'legacy'}`}
       <canvas bind:this={canvasEl} class="absolute inset-0 size-full"></canvas>
     {/key}

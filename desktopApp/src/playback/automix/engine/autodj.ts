@@ -386,6 +386,20 @@ export class AutoDJ {
     void this.tick();
   }
 
+  /** Pauses or resumes periodic mix polling without dropping active mix state. */
+  setPolling(active: boolean): void {
+    if (active) {
+      if (this.state === 'idle') this.state = 'playing';
+      if (!this.timer) {
+        this.timer = setInterval(() => void this.tick(), 1000);
+        void this.tick();
+      }
+    } else if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
   stop(): void {
     this.clearHandoffTimer();
     this.visualStarted = false;

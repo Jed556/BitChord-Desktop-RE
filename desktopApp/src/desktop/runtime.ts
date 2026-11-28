@@ -18,6 +18,8 @@ import { setEffectsCodec } from './audioEffects';
 import { useLocalDiscord } from './nativeDiscord';
 import { invoke } from './api';
 import { initializeWindowAppearance } from './windowAppearance';
+import { navigate } from '@/routes';
+import { useUi } from '@/state/ui';
 import './settings.css';
 
 export function startDesktopRuntime() {
@@ -117,6 +119,12 @@ export function startDesktopRuntime() {
     const cur = useLocalDiscord.getState().enabled;
     useLocalDiscord.getState().setEnabled(!cur);
   };
+  const onNavigateSettings = () => {
+    const ui = useUi.getState();
+    if (ui.fullScreen) ui.setFullScreen(false);
+    if (ui.drawerOpen) ui.setDrawerOpen(false);
+    navigate('/settings');
+  };
 
   window.addEventListener('bitchord:toggle-play', toggle);
   window.addEventListener('bitchord:media-play', onPlay);
@@ -124,6 +132,7 @@ export function startDesktopRuntime() {
   window.addEventListener('bitchord:media-next', onNext);
   window.addEventListener('bitchord:media-previous', onPrevious);
   window.addEventListener('bitchord:toggle-discord-rpc', onToggleDiscord);
+  window.addEventListener('bitchord:navigate-settings', onNavigateSettings);
 
   apply();
   syncShell(true);
@@ -144,5 +153,6 @@ export function startDesktopRuntime() {
     window.removeEventListener('bitchord:media-next', onNext);
     window.removeEventListener('bitchord:media-previous', onPrevious);
     window.removeEventListener('bitchord:toggle-discord-rpc', onToggleDiscord);
+    window.removeEventListener('bitchord:navigate-settings', onNavigateSettings);
   };
 }

@@ -122,14 +122,36 @@ export function startScrobbling() {
       report(track, false);
     }
   };
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const syncTimer = () => {
+    const config = useScrobbling.getState().config;
+    const playing = usePlayer.getState().status === 'playing';
+    const enabled = Boolean(
+      config &&
+        ((config.lastfmEnabled && config.lastfmConnected) ||
+          (config.listenBrainzEnabled && config.listenBrainzConnected)),
+    );
+    if (playing && enabled && !timer) {
+      timer = setInterval(sample, 1000);
+    } else if ((!playing || !enabled) && timer) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  };
   void refreshScrobbling().catch((error) => {
     if (!disposed) useScrobbling.setState({ problem: String(error) });
   });
-  const timer = setInterval(sample, 1000);
-  const off = usePlayer.subscribe(sample);
+  const onChange = () => {
+    sample();
+    syncTimer();
+  };
+  const off = usePlayer.subscribe(onChange);
+  const offConfig = useScrobbling.subscribe(onChange);
+  syncTimer();
   return () => {
     disposed = true;
     clearInterval(timer);
     off();
+    offConfig();
   };
 }

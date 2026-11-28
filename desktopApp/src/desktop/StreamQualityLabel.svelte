@@ -1,6 +1,6 @@
 <script lang="ts">
   import { usePlayer } from '@/state/player';
-  import { useDocumentVisible } from '@/lib/documentVisibility.svelte';
+  import { useDocumentVisible, useWindowFocused } from '@/lib/documentVisibility.svelte';
   import { readableStore } from '@/lib/reactivity.svelte';
   import { playbackQualityBadge } from './playerLabels';
   import { isUpgradeRequested, racingLossless, useSources } from './sources';
@@ -8,13 +8,18 @@
   import Quality from '@/components/icons/Quality.svelte';
   import { Film } from 'lucide-svelte';
 
-  let { onClick }: { onClick?: () => void } = $props();
+  let { onClick, playing }: { onClick?: () => void; playing?: boolean } = $props();
 
   const playerStore = readableStore(usePlayer);
   const sourcesStore = readableStore(useSources);
   const preferencesStore = readableStore(useDesktopPreferences);
   const racingStore = readableStore(racingLossless);
   const docVisible = useDocumentVisible();
+  const windowFocused = useWindowFocused();
+  const isPlaying = $derived(
+    playing ?? ($playerStore.status === 'playing' || $playerStore.status === 'buffering'),
+  );
+  const glarePaused = $derived(!docVisible.current || !windowFocused.current || !isPlaying);
 
   const switching = $derived($playerStore.switchingVersion);
   const isSwitchingToVideo = $derived(Boolean(switching?.musicVideo));
@@ -88,7 +93,7 @@
       {#if isShimmer}
         <span
           class="desktop-quality-glare"
-          data-paused={!docVisible.current || undefined}
+          data-paused={glarePaused || undefined}
           aria-hidden="true"
         >
           <span class="desktop-quality-glare-window">
@@ -113,7 +118,7 @@
       {#if isShimmer}
         <span
           class="desktop-quality-glare"
-          data-paused={!docVisible.current || undefined}
+          data-paused={glarePaused || undefined}
           aria-hidden="true"
         >
           <span class="desktop-quality-glare-window">

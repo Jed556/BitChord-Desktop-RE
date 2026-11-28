@@ -38,8 +38,10 @@
 
   let {
     variant = 'panel',
+    paused = false,
   }: {
     variant?: 'panel' | 'full';
+    paused?: boolean;
   } = $props();
 
   const full = $derived(variant === 'full');
@@ -86,7 +88,6 @@
   const lyricsUiStore = readableStore(useLyricsUi);
   const translationStore = readableStore(useLyricsTranslationStore);
 
-  const lyricsQuery = useLyrics();
   const fontReady = useLyricFont();
   const docVisible = useDocumentVisible();
 
@@ -101,6 +102,8 @@
   const enabled = $derived($preferencesStore.values.syncedLyrics);
   const lyricsBlur = $derived($preferencesStore.values.lyricsBlur);
   const lyricsOffsetMs = $derived($preferencesStore.values.lyricsOffsetMs);
+
+  const lyricsQuery = useLyrics({ enabled: () => !paused });
 
   const result = $derived(lyricsQuery.data);
   const ttml = $derived(result?.ttml ?? '');
@@ -240,13 +243,23 @@
     const audio = getAudio();
     const el = amElement;
     const visible = docVisible.current;
-    if (!visible || !audio || !el || !ttml) return;
+    if (!visible || paused || !enabled || !audio || !el || !ttml) {
+      if (el) el.interpolate = false;
+      return;
+    }
 
     void deck;
     void videoId;
 
     if (mixing) {
+      const pausedNow = $playerStore.status === 'paused' || Boolean(getPlayhead()?.paused);
       const start = getPlayhead()?.sec ?? audio.currentTime;
+      if (pausedNow) {
+        el.interpolate = false;
+        el.currentTime = Math.max(0, start * 1000 - preferences().lyricsOffsetMs);
+        return;
+      }
+      el.interpolate = true;
       const clock = new LyricClock(start * 1000);
       let discontinuity = 0;
       let last = start;
@@ -266,8 +279,14 @@
 
       const tick = () => {
         frame = 0;
+        const head = getPlayhead();
+        if (head?.paused) {
+          el.interpolate = false;
+          el.currentTime = Math.max(0, head.sec * 1000 - preferences().lyricsOffsetMs);
+          return;
+        }
         const now = performance.now();
-        const sec = getPlayhead()?.sec ?? last;
+        const sec = head?.sec ?? last;
         if (sec < last - 0.15 || sec > last + 1) discontinuity++;
         last = sec;
         const raw = clock.frame(now, Math.trunc(sec * 1000), now, discontinuity);
@@ -311,6 +330,7 @@
 
     const hold = () => {
       clearLoop();
+      el.interpolate = false;
       const ms = audio.currentTime * 1000;
       clock.hold(ms, performance.now());
       el.currentTime = Math.max(0, ms - preferences().lyricsOffsetMs);
@@ -318,6 +338,7 @@
 
     const resume = () => {
       clearLoop();
+      el.interpolate = true;
       clock.restart();
       frame = requestAnimationFrame(tick);
     };

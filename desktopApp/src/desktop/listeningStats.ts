@@ -129,15 +129,26 @@ export function startListeningStatistics() {
     changed = true;
     if (++ticks % 5 === 0) flush();
   };
+  const syncTimer = () => {
+    const playing = usePlayer.getState().status === 'playing';
+    if (playing && !timer) {
+      timer = setInterval(sample, 1000);
+    } else if (!playing && timer) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  };
   void initListeningStats()
     .then(() => {
       if (disposed) return;
-      timer = setInterval(sample, 1000);
       off = usePlayer.subscribe((state, before) => {
-        if (state.status !== before.status || state.nowPlaying?.videoId !== before.nowPlaying?.videoId)
+        if (state.status !== before.status || state.nowPlaying?.videoId !== before.nowPlaying?.videoId) {
           sample();
+          syncTimer();
+        }
       });
       sample();
+      syncTimer();
     })
     .catch(() => {});
   window.addEventListener('pagehide', flush);

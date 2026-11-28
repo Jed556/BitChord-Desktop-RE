@@ -322,7 +322,7 @@ checksum = "5e764a1d40d510daf35e07be9eb06e75770908c27d411ee6c92109c9840eaaf7"
 
 [[package]]
 name = "bitchord-desktop"
-version = "1.9.3"
+version = "1.9.4"
 dependencies = [
  "axum",
  "base64 0.22.1",

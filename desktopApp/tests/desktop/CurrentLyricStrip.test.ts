@@ -1,15 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mount, unmount } from 'svelte';
+import { flushSync, mount, unmount } from 'svelte';
 import CurrentLyricStrip from '@/desktop/CurrentLyricStrip.svelte';
+import { DEFAULT_PREFERENCES, useDesktopPreferences } from '@/desktop/preferences';
 import { useLyricsTranslationStore } from '@/desktop/translatedLyrics';
 
-const playback = vi.hoisted(() => ({ sec: 1.5 }));
+const playback = vi.hoisted(() => ({ sec: 1.5, paused: false }));
 vi.mock('@/state/player', async () => {
   const { createStore } = await import('zustand/vanilla');
   return {
     usePlayer: createStore(() => ({ nowPlaying: { videoId: 'test' }, deck: 0, mixing: false })),
     getAudio: () => null,
-    getPlayhead: () => ({ sec: playback.sec, paused: false }),
+    getPlayhead: () => ({ sec: playback.sec, paused: playback.paused }),
   };
 });
 const defaultLyrics = {
@@ -54,6 +55,9 @@ afterEach(async () => {
     romanizations: null,
   });
   playback.sec = 1.5;
+  playback.paused = false;
+  useDesktopPreferences.setState({ values: { ...DEFAULT_PREFERENCES } });
+  vi.restoreAllMocks();
 });
 
 describe('current lyric strip transitions', () => {
@@ -142,5 +146,41 @@ describe('current lyric strip transitions', () => {
     await vi.waitFor(() => expect(incoming()?.textContent?.trim()).toBe('Lyrics'));
     expect(target.querySelector('.desktop-current-lyric-icon')).not.toBeNull();
     expect(target.querySelector('.desktop-current-lyric-chevron')).not.toBeNull();
+  });
+
+  it('skips animation frames when paused prop is true, syncedLyrics is disabled, lyrics are unsynced, or playback is paused', () => {
+    const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1);
+    target = document.createElement('div');
+    document.body.append(target);
+
+    app = mount(CurrentLyricStrip, { target, props: { paused: true } });
+    flushSync();
+    expect(raf).not.toHaveBeenCalled();
+    void unmount(app);
+    app = undefined;
+
+    useDesktopPreferences.setState({ values: { ...DEFAULT_PREFERENCES, syncedLyrics: false } });
+    app = mount(CurrentLyricStrip, { target });
+    flushSync();
+    expect(raf).not.toHaveBeenCalled();
+    void unmount(app);
+    app = undefined;
+    useDesktopPreferences.setState({ values: { ...DEFAULT_PREFERENCES, syncedLyrics: true } });
+
+    lyricsState.current = {
+      isFetching: false,
+      data: { synced: false, lines: [{ timeMs: 0, text: 'Untimed', sungUntilMs: 0, words: [] }] },
+    };
+    app = mount(CurrentLyricStrip, { target });
+    flushSync();
+    expect(raf).not.toHaveBeenCalled();
+    void unmount(app);
+    app = undefined;
+
+    lyricsState.current = { isFetching: false, data: defaultLyrics };
+    playback.paused = true;
+    app = mount(CurrentLyricStrip, { target });
+    flushSync();
+    expect(raf).not.toHaveBeenCalled();
   });
 });

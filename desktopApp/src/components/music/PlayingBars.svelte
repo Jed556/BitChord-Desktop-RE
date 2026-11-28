@@ -1,4 +1,8 @@
 <script lang="ts">
+  import { useDocumentVisible, useWindowFocused } from '@/lib/documentVisibility.svelte';
+  import { observe } from '@/lib/reactivity.svelte';
+  import { useUi } from '@/state/ui';
+
   let {
     playing = true,
     class: className = '',
@@ -6,6 +10,13 @@
     playing?: boolean;
     class?: string;
   } = $props();
+
+  const docVisible = useDocumentVisible();
+  const windowFocused = useWindowFocused();
+  const ui = observe(useUi);
+  const paused = $derived(
+    !playing || !docVisible.current || !windowFocused.current || ui.current.fullScreen,
+  );
 </script>
 
 <div
@@ -14,7 +25,7 @@
   aria-label="Now playing"
   aria-hidden="true"
 >
-  <div class="playing-bars" class:paused={!playing}>
+  <div class="playing-bars" class:paused={paused}>
     <span class="playing-bar"></span>
     <span class="playing-bar"></span>
     <span class="playing-bar"></span>

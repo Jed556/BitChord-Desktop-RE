@@ -2,7 +2,9 @@
   import { onDestroy, untrack } from 'svelte';
   import { sizedArtwork } from '@/lib/artwork';
   import { usePlayer } from '@/state/player';
+  import { useUi } from '@/state/ui';
   import { useDesktopPreferences } from '@/desktop/preferences';
+  import { useDocumentVisible } from '@/lib/documentVisibility.svelte';
   import { readableStore } from '@/lib/reactivity.svelte';
   import {
     autoMixVisualFeed,
@@ -46,6 +48,8 @@
   const visualStore = readableStore(useAutoMixVisual);
   const playerStore = readableStore(usePlayer);
   const prefsStore = readableStore(useDesktopPreferences);
+  const uiStore = readableStore(useUi);
+  const docVisible = useDocumentVisible();
 
   const automixEnabled = $derived($playerStore.automix);
   const prefEnabled = $derived(
@@ -91,6 +95,7 @@
       }
       return;
     }
+    if (!docVisible.current || (mini && $uiStore.fullScreen)) return;
     if (current.generation !== lastGen) {
       lastGen = current.generation;
       lastShown = 0;

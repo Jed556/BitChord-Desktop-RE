@@ -590,12 +590,17 @@ function syncAutomix() {
     return;
   }
   void ensureAutomix().then((g) => {
-    const { automix, automixBars } = usePlayer.getState();
+    const { automix, automixBars, status } = usePlayer.getState();
     if (!g || !automix || sourceChange) return;
-    cancelAudioSuspend();
-    if (typeof g.ctx.resume === 'function') void g.ctx.resume().catch(() => {});
     g.dj.transitionBars = automixBars;
-    g.dj.start();
+    const activePlay = status === 'playing' || Boolean(g.dj.mixing);
+    if (activePlay) {
+      cancelAudioSuspend();
+      if (typeof g.ctx.resume === 'function') void g.ctx.resume().catch(() => {});
+      g.dj.start();
+    } else {
+      g.dj.setPolling(false);
+    }
   });
 }
 
@@ -2028,6 +2033,15 @@ if (import.meta.env.VITE_DESKTOP === '1') {
   usePlayer.subscribe((state, before) => {
     if (state.status !== before.status || state.mixing !== before.mixing) {
       syncAudioContextActivity();
+      if (state.automix) {
+        if (graph) {
+          graph.dj.setPolling(
+            state.status === 'playing' || state.mixing || Boolean(graph.dj.mixing),
+          );
+        } else if (state.status === 'playing') {
+          syncAutomix();
+        }
+      }
     }
     if (
       state.queue !== before.queue ||

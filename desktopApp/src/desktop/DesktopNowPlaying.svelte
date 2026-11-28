@@ -462,7 +462,11 @@
           ? `url(${JSON.stringify(artworkAtPixels(artworkUrl, 120))})`
           : undefined}
       ></div>
-    {:else}<MeshBackdrop {artworkUrl} playing={playing && !spotifyCanvasReady} />{/if}
+    {:else}<MeshBackdrop
+        {artworkUrl}
+        playing={playing && !spotifyCanvasReady}
+        hidden={spotifyCanvasReady || Boolean(overlay)}
+      />{/if}
 
     <!-- Optional full bleed artwork behind backdrop -->
     {#if p.fullBleedArtwork && p.playerTheme !== 'simple' && artworkUrl}
@@ -475,7 +479,7 @@
         {@const canvasUrl = activeSpotifyCanvas.url}
         <SpotifyCanvasBackdrop
           url={canvasUrl}
-          {playing}
+          playing={playing && !overlay}
           {reduced}
           dimmed={pane !== 'main'}
           onReadyChange={(ready) => {
@@ -743,12 +747,15 @@
                   </div>
 
                   <!-- Real-time sweeping word-by-word lyric preview -->
-                  <CurrentLyricStrip onOpen={() => (pane = 'lyrics')} />
+                  <CurrentLyricStrip paused={Boolean(overlay)} onOpen={() => (pane = 'lyrics')} />
 
                   <!-- Expanded Scrubber & Transport -->
-                  <ExpandedPlayerControls threeButton={true}>
+                  <ExpandedPlayerControls threeButton={true} active={!overlay}>
                     {#snippet quality()}
-                      <StreamQualityLabel onClick={() => (overlay = 'pipeline')} />
+                      <StreamQualityLabel
+                        playing={playing && !overlay}
+                        onClick={() => (overlay = 'pipeline')}
+                      />
                     {/snippet}
                   </ExpandedPlayerControls>
 
@@ -791,7 +798,7 @@
                 data-player-pane="lyrics"
                 aria-label="Lyrics"
               >
-                <LyricsPanel variant="full" />
+                <LyricsPanel variant="full" paused={Boolean(overlay)} />
               </section>
             {:else}
               <section

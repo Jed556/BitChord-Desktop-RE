@@ -22,3 +22,31 @@ export function useDocumentVisible() {
   });
   return computed(() => !docHidden.current && !nativeHidden.current);
 }
+
+/** Whether the app window is both visible and focused. Starts active in non-interactive hosts. */
+export function useWindowFocused() {
+  const visible = useDocumentVisible();
+  const focused = state(true);
+  effect(() => {
+    if (typeof window === 'undefined') return;
+    const onFocus = () => {
+      focused.current = true;
+    };
+    const onBlur = () => {
+      focused.current = false;
+    };
+    const onNativeFocus = (event: Event) => {
+      const detail = (event as CustomEvent<{ focused?: boolean }>).detail;
+      if (typeof detail?.focused === 'boolean') focused.current = detail.focused;
+    };
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('bitchord:window-focus', onNativeFocus);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('bitchord:window-focus', onNativeFocus);
+    };
+  });
+  return computed(() => focused.current && visible.current);
+}

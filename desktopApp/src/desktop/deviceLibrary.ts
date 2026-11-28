@@ -139,24 +139,35 @@ export function startDeviceHistory() {
     })
     .catch(reportDeviceError);
   let polling = false;
-  const timer = setInterval(() => {
-    if (
-      polling ||
-      !useDeviceLibrary
-        .getState()
-        .jobs.some((j) => ['queued', 'downloading', 'pausing'].includes(j.status))
-    )
-      return;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const hasActiveJobs = () =>
+    useDeviceLibrary
+      .getState()
+      .jobs.some((j) => ['queued', 'downloading', 'pausing'].includes(j.status));
+  const pollDownloads = () => {
+    if (polling || !hasActiveJobs()) return;
     polling = true;
     void refreshDeviceLibrary()
       .catch(reportDeviceError)
       .finally(() => {
         polling = false;
       });
-  }, 1000);
+  };
+  const syncDownloadTimer = () => {
+    if (stopped) return;
+    if (hasActiveJobs() && !timer) {
+      timer = setInterval(pollDownloads, 1000);
+    } else if (!hasActiveJobs() && timer) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  };
+  const offJobs = useDeviceLibrary.subscribe(syncDownloadTimer);
+  syncDownloadTimer();
   return () => {
     stopped = true;
     unsubscribe();
+    offJobs();
     clearInterval(timer);
   };
 }

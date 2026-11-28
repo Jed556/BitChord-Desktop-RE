@@ -47,6 +47,7 @@ commands.allow = [
   "desktop_scrobble_love",
   "desktop_set_backdrop",
   "desktop_shell_sync",
+  "desktop_trim_idle_memory",
   "desktop_update_prepare",
   "desktop_update_download",
   "desktop_update_install",

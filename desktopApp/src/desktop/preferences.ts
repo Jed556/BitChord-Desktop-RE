@@ -268,19 +268,35 @@ export async function initDesktopPreferences() {
 }
 export function initializeDesktopPreferences() {
   if (!desktop) return () => {};
-  const refresh = () =>
+  let nativeHidden = false;
+  const isHidden = () =>
+    (typeof document !== 'undefined' && document.hidden) || nativeHidden;
+  const refresh = () => {
+    if (isHidden()) return;
     void invoke<PlatformStatus>('desktop_system_status')
       .then((status) =>
         usePlatformStatus.setState({ status: { ...status, connected: navigator.onLine } }),
       )
       .catch(() => {});
+  };
+  const onNativeVisibility = (event: Event) => {
+    const detail = (event as CustomEvent<{ hidden?: boolean }>).detail;
+    if (typeof detail?.hidden === 'boolean') {
+      nativeHidden = detail.hidden;
+      if (!nativeHidden) refresh();
+    }
+  };
   refresh();
-  const timer = setInterval(refresh, 30_000);
+  const timer = setInterval(refresh, 60_000);
   window.addEventListener('online', refresh);
   window.addEventListener('offline', refresh);
+  document.addEventListener('visibilitychange', refresh);
+  window.addEventListener('bitchord:window-visibility', onNativeVisibility);
   return () => {
     clearInterval(timer);
     window.removeEventListener('online', refresh);
     window.removeEventListener('offline', refresh);
+    document.removeEventListener('visibilitychange', refresh);
+    window.removeEventListener('bitchord:window-visibility', onNativeVisibility);
   };
 }

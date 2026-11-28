@@ -188,4 +188,36 @@ describe('MeshBackdrop', () => {
     expect(gl.createdContexts).toBe(1);
     expect(gl.drawArrays).toHaveBeenCalled();
   });
+
+  it('tears down the WebGL context when hidden prop is true and restores immediately on reveal', async () => {
+    const gl = installCanvasMock();
+    const hidden = state(false);
+
+    app = mount(MeshBackdrop, {
+      target,
+      props: {
+        artworkUrl: 'https://example.com/art.jpg',
+        playing: true,
+        get hidden() {
+          return hidden.current;
+        },
+      },
+    });
+    flushSync();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(gl.createdContexts).toBe(1);
+    expect(target.querySelector('canvas')).not.toBeNull();
+
+    hidden.current = true;
+    flushSync();
+    expect(gl.loseContext).toHaveBeenCalledOnce();
+    expect(target.querySelector('canvas')).toBeNull();
+
+    hidden.current = false;
+    flushSync();
+    expect(target.querySelector('canvas')).not.toBeNull();
+    expect(gl.createdContexts).toBe(2);
+  });
 });

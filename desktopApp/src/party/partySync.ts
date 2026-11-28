@@ -510,6 +510,19 @@ export function startPartySync(): () => void {
     inParty: () => !!useParty.getState().code,
   });
   let key = '';
+  let tick: ReturnType<typeof setInterval> | null = null;
+  const syncTickTimer = () => {
+    const inParty = useParty.getState().code !== null;
+    if (inParty && tick === null) {
+      tick = setInterval(() => {
+        reconcile();
+        maybeTopUpAutoplay();
+      }, TICK_MS);
+    } else if (!inParty && tick !== null) {
+      clearInterval(tick);
+      tick = null;
+    }
+  };
   const off = useParty.subscribe((state) => {
     const next = `${state.playback.seq}|${state.queue.seq}|${state.code}|${state.clockSynced}`;
     if (next === key) return;
@@ -520,6 +533,7 @@ export function startPartySync(): () => void {
       lastPartyCode = state.code;
       if (!was && state.code) onEnteredParty();
       else if (was && !state.code) onLeftParty();
+      syncTickTimer();
     }
     // Every control this device sent has come back around (or someone moved the party past ours).
     if (state.playback.seq >= awaitPlaybackSeq && state.queue.seq >= awaitQueueSeq)
@@ -527,13 +541,13 @@ export function startPartySync(): () => void {
     reconcile();
     maybeTopUpAutoplay();
   });
-  const tick = setInterval(() => {
-    reconcile();
-    maybeTopUpAutoplay();
-  }, TICK_MS);
+  syncTickTimer();
   return () => {
     off();
-    clearInterval(tick);
+    if (tick !== null) {
+      clearInterval(tick);
+      tick = null;
+    }
     clearTimeout(publishTimer);
     clearTimeout(startTimer);
     setPartyHooks(null);
