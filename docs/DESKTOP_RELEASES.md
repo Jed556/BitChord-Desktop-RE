@@ -66,10 +66,10 @@ When `TAURI_SIGNING_PRIVATE_KEY` and `BITCHORD_UPDATER_PUBLIC_KEY` are not set l
 
 ## GitHub Releases
 
-Open Actions → **BitChord Desktop RE release** → **Run workflow** on the desktop source branch. Keep `version=current` to publish the commit bumper version. `auto` calculates one combined conventional bump since the last reachable stable `desktop-v*` tag; an explicit semantic version is also accepted. Enable **beta** to publish a `-beta` prerelease (attached as a detached tag when using `current`). Leave **build_only** checked for a validation run, then run with it unchecked to publish.
+Open Actions → **BitChord Desktop RE release** → **Run workflow** on the desktop source branch. Keep `version=current` to publish the commit bumper version. `auto` calculates one combined conventional bump since the last reachable stable `v*` tag; an explicit semantic version is also accepted. Enable **beta** to publish a `-beta` prerelease (attached as a detached tag when using `current`). Leave **build_only** checked for a validation run, then run with it unchecked to publish.
 
 The workflow has three jobs:
-1. `prepare`: validates signing configuration, tests release/bump scripts with `git-cliff`, prepares `RELEASE.md` (via `cliff.toml`) and version files, and commits/tags `desktop-v<version>` (unless `build_only=true`).
+1. `prepare`: validates signing configuration, tests release/bump scripts with `git-cliff`, prepares `RELEASE.md` (via `cliff.toml`) and version files, and commits/tags `v<version>` (unless `build_only=true`).
 2. `build`: runs on Windows x64, Linux x64, macOS arm64, and macOS x64, runs frontend typecheck/tests and native `cargo test`, builds signed native bundles (`nsis`, `appimage,deb`, `app,dmg`), and stages assets + updater manifests.
 3. `publish`: collects all platform artifacts, verifies all updater signatures and `latest.json`, writes `checksums.txt`, uploads assets to a draft release, and publishes the release.
 

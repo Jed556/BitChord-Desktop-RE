@@ -34,7 +34,7 @@
   box-sizing: border-box;
 }
 .desktop-frame nav[aria-label='Main'] > div:first-child {
-  height: 56px;
+  height: 48px;
   margin-top: 0;
   flex-shrink: 0;
 }
@@ -43,7 +43,7 @@
   touch-action: none;
 }
 .desktop-frame .desktop-sidebar-brand > span {
-  transform: translateY(-12px);
+  transform: translateY(-16px);
 }
 .desktop-frame nav[aria-label='Main'] > div:last-child {
   flex-shrink: 0;

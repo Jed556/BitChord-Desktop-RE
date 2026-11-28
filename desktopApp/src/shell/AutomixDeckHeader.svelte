@@ -10,20 +10,32 @@
 </script>
 
 <section class="deck-header" aria-label={incoming ? 'Incoming song' : 'Outgoing song'}>
-  <div class="cover"><Artwork url={artwork} title="" size={92} maxPixels={226} radius={6} eager /></div>
-  <div class="song">
-    <h3 title={deck.title}>{deck.title || (incoming ? 'Upcoming song' : 'Current song')}</h3>
-    <p title={deck.artist}>
-      {deck.artist || (deck.analyzing ? 'Waiting for analysis' : 'Artist unavailable')}
-    </p>
-  </div>
-  <div class="metadata">
-    <p>{deck.bpm ? `${Math.round(deck.bpm)} bpm` : '— bpm'}</p>
-    <div class="key-duration">
-      {#if deck.key}<span class="key" class:major={deck.key.endsWith('B')}>{deck.key}</span>{/if}
-      <span>{deck.durationSec ? formatDuration(deck.durationSec) : '—:—'}</span>
+  {#if !deck.videoId && deck.analyzing}
+    <div class="cover skeleton-box" aria-hidden="true"></div>
+    <div class="song skeleton-stack" aria-hidden="true">
+      <div class="skeleton-line title"></div>
+      <div class="skeleton-line artist"></div>
     </div>
-  </div>
+    <div class="metadata skeleton-meta" aria-hidden="true">
+      <div class="skeleton-line bpm"></div>
+      <div class="skeleton-line duration"></div>
+    </div>
+  {:else}
+    <div class="cover"><Artwork url={artwork} title="" size={92} maxPixels={226} radius={6} eager /></div>
+    <div class="song">
+      <h3 title={deck.title}>{deck.title || (incoming ? 'Upcoming song' : 'Current song')}</h3>
+      <p title={deck.artist}>
+        {deck.artist || (deck.analyzing ? 'Waiting for analysis' : 'Artist unavailable')}
+      </p>
+    </div>
+    <div class="metadata">
+      <p>{deck.bpm ? `${Math.round(deck.bpm)} bpm` : '— bpm'}</p>
+      <div class="key-duration">
+        {#if deck.key}<span class="key" class:major={deck.key.endsWith('B')}>{deck.key}</span>{/if}
+        <span>{deck.durationSec ? formatDuration(deck.durationSec) : '—:—'}</span>
+      </div>
+    </div>
+  {/if}
 </section>
 
 <style>
@@ -85,6 +97,66 @@
   }
   .key.major {
     background: #f0a7df;
+  }
+  .skeleton-box {
+    aspect-ratio: 1;
+    border-radius: 6px;
+  }
+  .skeleton-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .skeleton-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 7px;
+  }
+  .skeleton-line {
+    border-radius: 999px;
+  }
+  .skeleton-line.title {
+    width: 62%;
+    height: 14px;
+  }
+  .skeleton-line.artist {
+    width: 38%;
+    height: 12px;
+  }
+  .skeleton-line.bpm {
+    width: 44px;
+    height: 12px;
+  }
+  .skeleton-line.duration {
+    width: 24px;
+    height: 12px;
+  }
+  .skeleton-box,
+  .skeleton-line {
+    background: linear-gradient(90deg, #222222 0%, #343434 50%, #222222 100%);
+    background-size: 200% 100%;
+    animation: deck-skeleton-sweep 1.6s ease-in-out infinite;
+  }
+  @keyframes deck-skeleton-sweep {
+    0% {
+      background-position: 200% 0;
+    }
+    100% {
+      background-position: -200% 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton-box,
+    .skeleton-line {
+      animation: none;
+    }
+  }
+  :global([data-motion-reduced='true']) .skeleton-box,
+  :global([data-motion-reduced='true']) .skeleton-line,
+  :global(:root[data-reduce-animation='true']) .skeleton-box,
+  :global(:root[data-reduce-animation='true']) .skeleton-line {
+    animation: none;
   }
   @media (max-width: 420px) {
     .deck-header {

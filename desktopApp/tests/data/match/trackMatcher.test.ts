@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   best,
+  foldLatin,
   hasConflictingAlbums,
   matches,
   queries,
@@ -218,5 +219,29 @@ describe('TrackMatcher', () => {
     expect(
       queries({ title: 'Paniyon Sa (From "Satyameva Jayate")', artist: 'Atif Aslam, Tulsi Kumar' }),
     ).toEqual(['paniyon sa atif aslam', 'paniyon sa']);
+  });
+});
+
+describe('Latin accents (TrackMatcherAccentsTest)', () => {
+  it('matches a Turkish title to its unaccented upload, both ways', () => {
+    expect(matches(song('Simarik', 'Tarkan'), 'Şımarık', 'Tarkan')).toBe(true);
+    expect(matches(song('Şımarık', 'Tarkan'), 'Simarik', 'Tarkan')).toBe(true);
+  });
+
+  it('matches an accented artist to its unaccented spelling', () => {
+    expect(matches(song('Nilüfer', 'Muslum Gurses'), 'Nilüfer', 'Müslüm Gürses')).toBe(true);
+  });
+
+  it('still refuses a different title', () => {
+    expect(matches(song('Kuzu Kuzu', 'Tarkan'), 'Şımarık', 'Tarkan')).toBe(false);
+  });
+
+  it('folds a CJK title romanized aside as the core is', () => {
+    expect(matches(song('Tōkyō', 'Artist'), '東京 (Tōkyō)', 'Artist')).toBe(true);
+    expect(matches(song('Tokyo', 'Artist'), '東京 (Tōkyō)', 'Artist')).toBe(true);
+  });
+
+  it('keeps the marks of other scripts', () => {
+    expect(foldLatin('दिल')).not.toBe(foldLatin('दल'));
   });
 });

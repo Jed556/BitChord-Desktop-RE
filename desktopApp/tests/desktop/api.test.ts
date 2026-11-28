@@ -46,3 +46,18 @@ it.each([404, 429, 503])('preserves HTTP %i even when a proxy returns HTML', asy
     message: `HTTP ${status}`,
   });
 });
+
+it('attaches Retry-After on HTTP 429 errors case-insensitively', async () => {
+  (window as any).__TAURI_INTERNALS__ = {
+    invoke: vi.fn(async () => ({
+      status: 429,
+      headers: { 'Retry-After': '2' },
+      body: '{"error":"Rate limited"}',
+    })),
+  };
+  await expect(nativeJson('https://addon.example/search')).rejects.toMatchObject({
+    status: 429,
+    retryAfter: '2',
+    message: 'Rate limited',
+  });
+});

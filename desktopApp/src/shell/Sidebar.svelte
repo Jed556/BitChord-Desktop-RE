@@ -10,7 +10,7 @@
     Sun,
     Moon,
   } from 'lucide-svelte';
-  import { route, navigate } from '@/routes';
+  import { route } from '@/routes';
   import { useUi } from '@/state/ui';
   import { useTheme } from '@/state/theme';
   import { readableStore } from '@/lib/reactivity.svelte';
@@ -35,7 +35,6 @@
     signedIn = useSignedIn(),
     spotify = useSpotifyPlaylists(),
     i18n = useI18n();
-  let query = $state('');
   const primary = [
     { to: '/home', label: 'Home', Icon: Home },
     { to: '/explore', label: 'Explore', Icon: Compass },
@@ -93,27 +92,7 @@
       ></span
     >
   </div>
-  <div
-    class="min-h-0 flex-1 overflow-y-auto pr-3 pl-5 [scrollbar-width:none]"
-    use:scrollFade={{ enabled: true, showScrollbar: false }}
-  >
-    <form
-      role="search"
-      class="mb-5 flex h-9 items-center gap-2 rounded-[7px] border border-divider bg-quinary px-2.5"
-      onsubmit={(event) => {
-        event.preventDefault();
-        navigate(`/search${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ''}`);
-        close();
-      }}
-    >
-      <Search size={16} class="shrink-0 text-secondary" /><input
-        aria-label="Search music"
-        type="search"
-        bind:value={query}
-        placeholder="Search"
-        class="min-w-0 w-full appearance-none border-0 bg-transparent outline-none type-body-reduced"
-      />
-    </form>
+  <div class="shrink-0 pr-3 pl-5">
     <ul>
       {#each primary as item}<li>
           <a
@@ -133,7 +112,12 @@
           >
         </li>{/each}
     </ul>
-    <div class="my-2 h-px bg-divider"></div>
+    <div class="mt-2 h-px bg-divider"></div>
+  </div>
+  <div
+    class="min-h-0 flex-1 overflow-y-auto pt-2 pr-3 pl-5 [scrollbar-width:none]"
+    use:scrollFade={{ enabled: true, showScrollbar: false }}
+  >
     <ul>
       <li>
         <a

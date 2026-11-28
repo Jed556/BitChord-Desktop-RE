@@ -13,6 +13,7 @@ import {
   sharesArtist,
   withinSeconds,
   DURATION_LIMIT_SEC,
+  type MatchCandidate,
 } from '@/data/match/trackMatcher';
 import { nativeJson, nativeRequest, readStore, writeStore, invoke } from './api';
 import { currentOutputTransport } from './audioOutput';
@@ -65,6 +66,8 @@ export interface SourceTrack extends Track {
   quality: string;
   streamURL?: string;
   allowDownloads: boolean;
+  atmos?: boolean;
+  hiRes?: boolean;
 }
 export interface ExternalStream {
   sourceId?: string;
@@ -81,6 +84,7 @@ export interface ExternalStream {
   sourceName: string;
   manifest: 'dash' | 'hls' | null;
   mimeType: string | null;
+  atmos?: boolean;
   /** Automatic substitutes must pass a decoded-duration check before playback. */
   expectedDurationSec?: number | null;
 }
@@ -168,6 +172,34 @@ export interface SourceHealth {
   rejected?: boolean;
 }
 
+const ADDON_HEADERS: Record<string, string> = {
+  Accept: 'application/json',
+  'User-Agent': 'BitChord/v1.10',
+};
+const ATMOS_HINT = /atmos|dolby|eac3[_-]?joc|ec-?3/i;
+const HI_RES_HINT = /hi[-_ ]?res|24[-_ ]?bit/i;
+const TRANSPORT_NAMES = new Set(['dash', 'hls', 'mpd', 'm3u8', 'none']);
+const AUDIO_CODECS = new Set([
+  'flac',
+  'alac',
+  'wav',
+  'aiff',
+  'mp3',
+  'aac',
+  'he-aac',
+  'm4a',
+  'mp4',
+  'ogg',
+  'opus',
+  'vorbis',
+  'webm',
+  'eac3-joc',
+  'ec3-joc',
+]);
+const MAX_ADDON_RETRIES = 2;
+const BACKOFF_BASE_MS = 500;
+const BACKOFF_CAP_MS = 8_000;
+
 /** Check the saved endpoint itself so discovery fallbacks cannot mask its failure. */
 export async function inspectSource(
   source: Source,
@@ -177,7 +209,9 @@ export async function inspectSource(
       source.kind === 'addon'
         ? {
             ...source,
-            manifest: parseAddonManifest(await nativeJson(endpoint(source, 'manifest.json'))),
+            manifest: parseAddonManifest(
+              await nativeJson(endpoint(source, 'manifest.json'), { headers: ADDON_HEADERS }),
+            ),
           }
         : {
             ...(await identifySource(source.url)),
@@ -307,7 +341,7 @@ export async function identifySource(raw: string): Promise<Source> {
   let reason = 'No compatible source answered';
   for (const url of [...new Set(attempts)]) {
     try {
-      const document = await nativeJson<Record<string, unknown>>(url);
+      const document = await nativeJson<Record<string, unknown>>(url, { headers: ADDON_HEADERS });
       const modules = parseIndex(document);
       if (modules.length)
         return {
@@ -345,7 +379,8 @@ export async function identifySource(raw: string): Promise<Source> {
   };
   try {
     const probe = await nativeJson<{ tracks?: unknown[] }>(
-      endpoint(source, 'search', { q: 'test' }),
+      endpoint(source, 'search', { q: 'music' }),
+      { headers: ADDON_HEADERS },
     );
     if (Array.isArray(probe.tracks)) return source;
   } catch {
@@ -376,21 +411,67 @@ export function sourceVerificationIssue(source: Source): string | null {
     ? ADDON_VERIFICATION_UNAVAILABLE
     : (useSources.getState().verificationErrors[source.url] ?? null);
 }
-async function addonJson<T>(source: Source, url: string): Promise<T> {
+const quietUntil = new Map<string, number>();
+
+function retryAfterMs(retryAfter: unknown, attempt: number): number {
+  const stated =
+    typeof retryAfter === 'string' || typeof retryAfter === 'number'
+      ? Number(String(retryAfter).trim()) * 1000
+      : NaN;
+  const fallback = BACKOFF_BASE_MS << attempt;
+  const raw = Number.isFinite(stated) && stated > 0 ? stated : fallback;
+  return Math.min(BACKOFF_CAP_MS, Math.max(BACKOFF_BASE_MS, raw));
+}
+
+function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  signal?.throwIfAborted();
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal!.reason ?? new DOMException('Aborted', 'AbortError'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function addonJson<T>(source: Source, url: string, signal?: AbortSignal): Promise<T> {
   const issue = sourceOutputIssue(source) ?? sourceVerificationIssue(source);
   if (issue) throw new Error(issue);
-  try {
-    return await nativeJson<T>(url);
-  } catch (error) {
-    if (error && typeof error === 'object' && 'addonVerificationRequired' in error) {
-      useSources.setState((state) => ({
-        verificationErrors: {
-          ...state.verificationErrors,
-          [source.url]: ADDON_VERIFICATION_UNAVAILABLE,
-        },
-      }));
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    const waitMs = (quietUntil.get(source.url) ?? 0) - Date.now();
+    if (waitMs > 0) await abortableDelay(waitMs, signal);
+    try {
+      return await nativeJson<T>(url, { headers: ADDON_HEADERS });
+    } catch (error) {
+      if (error && typeof error === 'object' && 'addonVerificationRequired' in error) {
+        useSources.setState((state) => ({
+          verificationErrors: {
+            ...state.verificationErrors,
+            [source.url]: ADDON_VERIFICATION_UNAVAILABLE,
+          },
+        }));
+        throw error;
+      }
+      const status =
+        error && typeof error === 'object' && 'status' in error ? Number(error.status) : null;
+      if (status === 429 && attempt < MAX_ADDON_RETRIES) {
+        const retryAfter =
+          error && typeof error === 'object' && 'retryAfter' in error
+            ? error.retryAfter
+            : undefined;
+        const delayMs = retryAfterMs(retryAfter, attempt);
+        quietUntil.set(source.url, Date.now() + delayMs);
+        await abortableDelay(delayMs, signal);
+        continue;
+      }
+      throw error;
     }
-    throw error;
   }
 }
 
@@ -527,12 +608,21 @@ function trackOf(
   const videoId = `bcsrc:${source.id}:${module?.id ? `${encodeURIComponent(module.id)}:` : ''}${encodeURIComponent(nativeId)}`;
   const artist = String(row.artist || '');
   const album = String(row.album || '');
+  const audioModes = Array.isArray(row.audioModes)
+    ? row.audioModes.map((mode) => String(mode)).join(' ')
+    : '';
+  const rowQualityHint = `${row.audioQuality ?? ''} ${row.format ?? ''}`;
+  const atmos =
+    row.atmos === true ||
+    ATMOS_HINT.test(`${rowQualityHint} ${row.audioMode ?? ''} ${audioModes}`);
+  const hiRes = !atmos && HI_RES_HINT.test(rowQualityHint);
+  const durationSec = positive(row.duration);
   const track: SourceTrack = {
     videoId,
     title: String(row.title),
     artists: artist ? [{ name: artist, id: null }] : [],
     album: album ? { name: album, id: null } : null,
-    durationSec: typeof row.duration === 'number' && row.duration > 0 ? row.duration : null,
+    durationSec: durationSec !== null ? Math.floor(durationSec) : null,
     explicit: row.explicit === true,
     thumbnail: String(row.artworkURL || row.albumArtworkURL || row.albumCover || '') || null,
     index: typeof row.trackNumber === 'number' ? row.trackNumber : null,
@@ -545,6 +635,8 @@ function trackOf(
     quality: String(row.audioQuality || row.quality || ''),
     streamURL: typeof row.streamURL === 'string' ? row.streamURL : undefined,
     allowDownloads: downloadsAllowed(source),
+    ...(atmos ? { atmos: true } : {}),
+    ...(hiRes ? { hiRes: true } : {}),
   };
   sourceTracks.delete(videoId);
   sourceTracks.set(videoId, track);
@@ -579,6 +671,7 @@ export function clearSourceCaches() {
   answers.clear();
   streams.clear();
   rejectedStreams.clear();
+  quietUntil.clear();
   losslessRaces.clear();
   racingLossless.setState({ videoIds: new Set() });
 }
@@ -587,10 +680,13 @@ export async function searchSource(
   source: Source,
   query: string,
   quality: Quality = useSources.getState().quality,
+  options?: { title?: string; artist?: string; signal?: AbortSignal },
 ): Promise<SourceTrack[]> {
   if (!query.trim()) return [];
   const issue = sourceOutputIssue(source) ?? sourceVerificationIssue(source);
   if (issue) throw new Error(issue);
+  const title = options?.title?.trim() ?? '';
+  const artist = options?.artist?.trim() ?? '';
   const key = JSON.stringify([
     source.id,
     source.url,
@@ -598,6 +694,8 @@ export async function searchSource(
     query,
     quality,
     atmosAllowed(),
+    title,
+    artist,
   ]);
   const known = answers.get(key);
   if (known && Date.now() - known.at < 60_000) return known.value;
@@ -614,9 +712,13 @@ export async function searchSource(
         rows.map((row) => trackOf(source, row, module)).filter((t): t is SourceTrack => !!t),
       );
     }
+    const params: Record<string, string> = { ...sourceParams(source, quality), q: query };
+    if (title) params.title = title;
+    if (artist) params.artist = artist;
     const response = await addonJson<{ tracks?: Record<string, unknown>[]; error?: string }>(
       source,
-      endpoint(source, 'search', { ...sourceParams(source, quality), q: query }),
+      endpoint(source, 'search', params),
+      options?.signal,
     );
     if (response.error && !response.tracks?.length) throw new Error(response.error);
     return (response.tracks ?? [])
@@ -668,23 +770,65 @@ export function parseStream(row: Record<string, unknown>, sourceName: string): E
       !['false', 'none'].includes(encryption.toLowerCase()))
   )
     throw new Error('This stream is encrypted and cannot be played');
-  const url = String(row.url || row.streamUrl || '');
+  const url = String(row.url || row.streamUrl || row.streamURL || '');
   if (!url) throw new Error(String(row.error || 'This source returned no stream URL'));
-  if (!['http:', 'https:'].includes(new URL(url).protocol))
+  const parsedUrl = new URL(url);
+  if (!['http:', 'https:'].includes(parsedUrl.protocol))
     throw new Error('The source returned an unsupported stream address');
-  const codec = String(row.codec || row.fileCodec || row.format || '').toLowerCase() || null;
-  if (/atmos|dolby|eac-?3|ec-?3/i.test(`${codec} ${row.audioQuality ?? ''}`) && !atmosAllowed())
+  const qualityText = [row.quality, row.streamQuality, row.audioQuality, row.format]
+    .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+    .join(' ');
+  const rawCodec = [row.codec, row.fileCodec, row.format]
+    .map((value) => (typeof value === 'string' ? value.trim().toLowerCase() : ''))
+    .find((value) => value && !TRANSPORT_NAMES.has(value));
+  const mimeType = typeof row.mimeType === 'string' ? row.mimeType : null;
+  const mimeSubtype = mimeType?.split('/')[1]?.split(';')[0]?.trim().toLowerCase() || null;
+  const lastSegment = parsedUrl.pathname.split('/').pop() ?? '';
+  const dot = lastSegment.lastIndexOf('.');
+  const urlExt = dot > 0 ? lastSegment.slice(dot + 1).toLowerCase() : '';
+  const codec =
+    rawCodec ||
+    (mimeSubtype && AUDIO_CODECS.has(mimeSubtype) ? mimeSubtype : null) ||
+    (AUDIO_CODECS.has(urlExt) ? urlExt : null);
+  const audioModes = Array.isArray(row.audioModes)
+    ? row.audioModes.map((mode) => String(mode)).join(' ')
+    : '';
+  const atmos =
+    row.atmos === true ||
+    ATMOS_HINT.test(`${codec ?? ''} ${qualityText} ${row.audioMode ?? ''} ${audioModes}`);
+  if (atmos && !atmosAllowed())
     throw new Error('Dolby audio requires an E-AC-3 decoder and Dolby Atmos enabled in Settings');
   const container = String(row.container || row.containerFormat || '').toLowerCase() || null;
-  const transport = String(row.manifest || row.mediaType || container || '').toLowerCase();
+  const transport = String(row.manifest || row.mediaType || container || row.format || '')
+    .trim()
+    .toLowerCase();
   const manifest =
     /dash|mpd/.test(transport) || /\.mpd(?:\?|$)/i.test(url)
       ? 'dash'
-      : /hls|m3u8/.test(transport) || /\.m3u8(?:\?|$)/i.test(url)
+      : /hls|m3u8|mpegurl/.test(transport) || /\.m3u8(?:\?|$)/i.test(url)
         ? 'hls'
         : null;
-  const rate = positive(row.sampleRate);
-  const bitrate = positive(row.bitrate);
+  const rate =
+    positive(row.sampleRate) ??
+    (() => {
+      const match = /([\d.]+)\s*kHz/i.exec(qualityText);
+      const n = match ? Number(match[1]) : NaN;
+      return Number.isFinite(n) && n > 0 ? n * 1000 : null;
+    })();
+  const bitDepth =
+    positive(row.bitDepth) ??
+    (() => {
+      const match = /(\d{1,2})\s*-?\s*bit/i.exec(qualityText);
+      const n = match ? Number(match[1]) : NaN;
+      return Number.isFinite(n) && n >= 8 && n <= 32 ? n : null;
+    })();
+  const bitrate =
+    positive(row.bitrate) ??
+    (() => {
+      const match = /(\d{2,4})\s*kbps/i.exec(qualityText);
+      const n = match ? Number(match[1]) : NaN;
+      return Number.isFinite(n) && n > 0 ? n : null;
+    })();
   return {
     url,
     loudnessDb:
@@ -696,29 +840,31 @@ export function parseStream(row: Record<string, unknown>, sourceName: string): E
     codec,
     container,
     sampleRateHz: rate && rate < 1000 ? rate * 1000 : rate,
-    bitDepth: positive(row.bitDepth),
-    bitrateKbps: bitrate && bitrate > 1000 ? bitrate / 1000 : bitrate,
+    bitDepth,
+    bitrateKbps: bitrate && bitrate > 3000 ? bitrate / 1000 : bitrate,
     quality: String(row.quality || row.streamQuality || row.audioQuality || ''),
     sourceName,
     manifest,
     mimeType:
-      typeof row.mimeType === 'string'
-        ? row.mimeType
-        : manifest === 'dash'
-          ? 'application/dash+xml'
-          : manifest === 'hls'
-            ? 'application/x-mpegURL'
-            : codec === 'flac'
-              ? 'audio/flac'
-              : null,
+      mimeType ??
+      (manifest === 'dash'
+        ? 'application/dash+xml'
+        : manifest === 'hls'
+          ? 'application/x-mpegURL'
+          : codec === 'flac'
+            ? 'audio/flac'
+            : null),
+    ...(atmos ? { atmos: true } : {}),
   };
 }
 
 export async function resolveSourceTrack(
   track: SourceTrack,
   quality = currentQuality(),
+  signal?: AbortSignal,
 ): Promise<ExternalStream> {
   await initSources();
+  signal?.throwIfAborted();
   const source = useSources.getState().sources.find((s) => s.id === track.sourceId);
   if (!source?.enabled) throw new Error('This source has been disabled or removed');
   const issue = sourceOutputIssue(source) ?? sourceVerificationIssue(source);
@@ -731,11 +877,6 @@ export async function resolveSourceTrack(
       const { streamJioSaavn } = await import('./jiosaavn');
       return parseStream(await streamJioSaavn(track.nativeId), track.sourceName);
     }
-    if (track.streamURL)
-      return parseStream(
-        { url: track.streamURL, format: track.format, audioQuality: track.quality },
-        track.sourceName,
-      );
     if (source.kind === 'modules') {
       const { moduleStream } = await import('./modules');
       const row = await moduleStream(source, track, quality);
@@ -744,15 +885,40 @@ export async function resolveSourceTrack(
         track.sourceName,
       );
     }
-    return parseStream(
-      await addonJson<Record<string, unknown>>(
+    const resources = source.manifest?.resources;
+    const inlineOnly =
+      !track.nativeId ||
+      (!!resources?.length && !resources.some((r) => r.toLowerCase() === 'stream'));
+    if (inlineOnly && track.streamURL) {
+      return parseStream(
+        { url: track.streamURL, format: track.format, audioQuality: track.quality },
+        track.sourceName,
+      );
+    }
+    try {
+      const answer = await addonJson<Record<string, unknown>>(
         source,
         endpoint(
           source,
           `stream/${encodeURIComponent(track.nativeId)}`,
           sourceParams(source, quality),
         ),
-      ),
+        signal,
+      );
+      if (String(answer.url || answer.streamUrl || answer.streamURL || '') || !track.streamURL) {
+        return parseStream(answer, track.sourceName);
+      }
+    } catch (error) {
+      if (
+        !track.streamURL ||
+        (error instanceof Error && error.name === 'AbortError') ||
+        (error && typeof error === 'object' && 'addonVerificationRequired' in error)
+      ) {
+        throw error;
+      }
+    }
+    return parseStream(
+      { url: track.streamURL, format: track.format, audioQuality: track.quality },
       track.sourceName,
     );
   })().then((stream) => ({ ...stream, sourceId: source.id }));
@@ -805,6 +971,53 @@ async function probeStreamBytes(stream: ExternalStream): Promise<number | null> 
   }
 }
 
+function isAtmosStream(stream: ExternalStream): boolean {
+  return Boolean(stream.atmos) || ATMOS_HINT.test(`${stream.codec ?? ''} ${stream.quality}`);
+}
+function isKnownLossyStream(stream: ExternalStream): boolean {
+  if (/^(?:mp3|aac|he-?aac|ogg|opus|vorbis)$/i.test(stream.codec ?? '')) return true;
+  const containerOrCodec = stream.codec ?? stream.container ?? '';
+  return (
+    /^(?:m4a|mp4|webm)$/i.test(containerOrCodec) &&
+    !/lossless|hi[-_ ]?res|flac|alac|24[-_ ]?bit/i.test(stream.quality)
+  );
+}
+function isLosslessStream(stream: ExternalStream): boolean {
+  if (
+    /flac|alac|pcm|wav|aiff/i.test(
+      `${stream.codec ?? ''} ${stream.container ?? ''} ${stream.mimeType ?? ''}`,
+    )
+  )
+    return true;
+  if (/\.(?:flac|alac|wav|aiff)(?:[?#]|$)/i.test(stream.url)) return true;
+  return (
+    !isKnownLossyStream(stream) &&
+    /lossless|hi[-_ ]?res|flac|alac|hifi|24[-_ ]?bit/i.test(stream.quality)
+  );
+}
+function statesNothingLossy(stream: ExternalStream): boolean {
+  return !isKnownLossyStream(stream) && stream.bitrateKbps === null;
+}
+function orderMatches<T extends MatchCandidate & { original: SourceTrack }>(
+  matches: T[],
+  target: { title: string; durationSec?: number | null },
+  wantsLossless: boolean,
+): T[] {
+  const tierRank = (track: SourceTrack) => {
+    if (atmosAllowed() && track.atmos) return 3;
+    if (!wantsLossless) return 0;
+    if (track.hiRes) return 2;
+    if (/flac|alac|lossless|hifi/i.test(`${track.quality} ${track.format}`)) return 1;
+    return 0;
+  };
+  const sortByTier = (items: T[]) => [...items].sort((a, b) => tierRank(b.original) - tierRank(a.original));
+  if (target.durationSec == null) return sortByTier(matches);
+  const close = matches.filter((m) => withinSeconds(m, target, 3));
+  if (!close.length) return sortByTier(matches);
+  const wider = matches.filter((m) => !withinSeconds(m, target, 3));
+  return [...sortByTier(close), ...sortByTier(wider)];
+}
+
 export async function resolveExternal(
   track: Track,
   options: {
@@ -827,7 +1040,7 @@ export async function resolveExternal(
     const owner = useSources.getState().sources.find((s) => s.id === chosen.sourceId);
     if (options.forDownload && (!chosen.allowDownloads || (owner && !downloadsAllowed(owner))))
       throw new Error('This source does not allow downloads');
-    return resolveSourceTrack(chosen, options.quality ?? currentQuality());
+    return resolveSourceTrack(chosen, options.quality ?? currentQuality(), options.signal);
   }
   const requestedUpgrade = !options.forDownload && requestedUpgrades.delete(track.videoId);
   const previous = requestedUpgrade ? playbackStreams.get(track.videoId) : undefined;
@@ -850,12 +1063,13 @@ export async function resolveExternal(
       album: track.album?.name,
       isExplicit: track.explicit,
     };
+    const playing = previous ?? options.above;
+    let settleFor: ExternalStream | null = null;
     for (const source of upgradeSources) {
       if (sourceOutputIssue(source) || sourceVerificationIssue(source)) continue;
       if (options.forDownload && !downloadsAllowed(source)) continue;
       // JioSaavn is a lossy fallback even with Lossless selected. Never use it
       // to replace an existing lossless stream or a higher-ranked source.
-      const playing = previous ?? options.above;
       if (
         source.kind === 'jiosaavn' &&
         playing &&
@@ -867,30 +1081,41 @@ export async function resolveExternal(
       try {
         for (const query of queries(target)) {
           options.signal?.throwIfAborted();
-          const candidates = await searchSource(source, query, quality);
+          const candidates = await searchSource(source, query, quality, {
+            title: target.title,
+            artist: target.artist,
+            signal: options.signal,
+          });
           options.signal?.throwIfAborted();
           if (!options.forDownload && bypassedOriginals.has(track.videoId)) return null;
-          const matches = ranked(
-            candidates
-              .map((t) => ({
-                ...t,
-                artist: t.artists.map((a) => a.name).join(', '),
-                album: t.album?.name ?? null,
-              }))
-              .filter(
-                (candidate) =>
-                  (!target.artist.trim() || sharesArtist(target.artist, candidate.artist)) &&
-                  (!target.durationSec || withinSeconds(candidate, target, DURATION_LIMIT_SEC)),
-              ),
+          const matches = orderMatches(
+            ranked(
+              candidates
+                .map((t) => ({
+                  ...t,
+                  artist: t.artists.map((a) => a.name).join(', '),
+                  album: t.album?.name ?? null,
+                  original: t,
+                }))
+                .filter(
+                  (candidate) =>
+                    (!target.artist.trim() || sharesArtist(target.artist, candidate.artist)) &&
+                    (!target.durationSec ||
+                      candidate.durationSec == null ||
+                      withinSeconds(candidate, target, DURATION_LIMIT_SEC)),
+                ),
+              target,
+            ),
             target,
+            quality === 'LOSSLESS',
           );
           for (const match of matches) {
             options.signal?.throwIfAborted();
-            const original = sourceTracks.get(match.videoId)!;
+            const original = match.original;
             if (options.forDownload && !original.allowDownloads) continue;
             let stream: ExternalStream;
             try {
-              stream = await resolveSourceTrack(original, quality);
+              stream = await resolveSourceTrack(original, quality, options.signal);
               if ((rejectedStreams.get(stream.url) ?? 0) > Date.now()) continue;
               if (
                 streamTooShort(
@@ -910,14 +1135,32 @@ export async function resolveExternal(
             if (source.kind === 'jiosaavn' && stream.bitrateKbps !== 320) continue;
             options.signal?.throwIfAborted();
             if (!options.forDownload && bypassedOriginals.has(track.videoId)) return null;
+            const expectedDurationSec = target.durationSec ?? original.durationSec;
+            if (quality !== 'LOSSLESS') {
+              return { ...stream, expectedDurationSec };
+            }
+            if (source.kind === 'jiosaavn') {
+              return { ...stream, expectedDurationSec };
+            }
             if (
-              quality !== 'LOSSLESS' ||
-              (source.kind === 'jiosaavn' && stream.bitrateKbps === 320) ||
-              /flac|alac|pcm|wav|aiff/.test(`${stream.codec} ${stream.container}`) ||
-              (atmosAllowed() &&
-                /atmos|dolby|eac-?3|ec-?3/i.test(`${stream.codec} ${stream.quality}`))
-            )
-              return { ...stream, expectedDurationSec: target.durationSec ?? original.durationSec };
+              isLosslessStream(stream) ||
+              (atmosAllowed() && isAtmosStream(stream)) ||
+              statesNothingLossy(stream)
+            ) {
+              return { ...stream, expectedDurationSec };
+            }
+            if (
+              stream.bitrateKbps !== null &&
+              (!playing ||
+                (!/flac|alac|pcm|wav|aiff|atmos|dolby|eac-?3|ec-?3/i.test(playing.codec ?? '') &&
+                  playing.bitrateKbps != null &&
+                  stream.bitrateKbps - playing.bitrateKbps >= 96)) &&
+              (playing || stream.bitrateKbps > 256)
+            ) {
+              if (!settleFor || stream.bitrateKbps > (settleFor.bitrateKbps ?? 0)) {
+                settleFor = { ...stream, expectedDurationSec };
+              }
+            }
           }
         }
       } catch {
@@ -925,7 +1168,7 @@ export async function resolveExternal(
         /* The source failed; the next source and YouTube remain usable. */
       }
     }
-    return previous ?? null;
+    return settleFor ?? previous ?? null;
   } finally {
     endRace?.();
   }

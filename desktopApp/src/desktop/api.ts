@@ -69,8 +69,12 @@ export async function nativeJson<T>(
   }
   if (response.status < 200 || response.status >= 300) {
     const detail = (payload as { error?: string })?.error;
+    const retryAfter = Object.entries(response.headers).find(
+      ([key]) => key.toLowerCase() === 'retry-after',
+    )?.[1];
     throw Object.assign(new Error(detail || `HTTP ${response.status}`), {
       status: response.status,
+      ...(retryAfter !== undefined ? { retryAfter } : {}),
     });
   }
   return payload as T;

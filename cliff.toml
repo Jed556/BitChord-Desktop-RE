@@ -10,7 +10,7 @@ filter_commits = false
 protect_breaking_commits = false
 # Only stable desktop tags divide release histories. --tag still names the generated
 # prerelease, while earlier beta/RC commits remain in its cumulative context.
-tag_pattern = '^desktop-v[0-9]+\.[0-9]+\.[0-9]+$'
+tag_pattern = '^v[0-9]+\.[0-9]+\.[0-9]+$'
 use_branch_tags = true
 sort_commits = "oldest"
 # Keep hidden commits in the context so contributor discovery covers all types.

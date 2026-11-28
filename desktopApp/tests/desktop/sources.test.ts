@@ -35,8 +35,11 @@ import {
   sourceOutputIssue,
   inspectSource,
   downloadsAllowed,
+  pruneSourceCaches,
   streamTooShort,
   searchSource,
+  searchSources,
+  sourceTracks,
   useSources,
   type Source,
   type SourceTrack,
@@ -543,4 +546,247 @@ it('cancels a pending manual upgrade when the listener reverts', async () => {
   setOriginalBypassed('youtube-track', true);
   await expect(resolveExternal({ videoId: 'youtube-track' } as Track)).resolves.toBeNull();
   expect(nativeJson).not.toHaveBeenCalled();
+});
+
+describe('v1.10 addon parity', () => {
+  const track = {
+    videoId: 'youtube-track',
+    title: 'Test Song',
+    artists: [{ name: 'Test Artist', id: null }],
+    durationSec: 180,
+    explicit: false,
+    album: null,
+  } as Track;
+
+  it('sends BitChord/v1.10 User-Agent and Accept headers on addon manifest, search, and stream requests', async () => {
+    vi.mocked(nativeJson)
+      .mockResolvedValueOnce(bluebit.manifest)
+      .mockResolvedValueOnce({
+        tracks: [{ id: 't1', title: 'Test Song', artist: 'Test Artist', duration: 180 }],
+      })
+      .mockResolvedValueOnce({ url: 'https://cdn.example.com/t1.flac', codec: 'flac' });
+    await inspectSource(bluebit);
+    await resolveExternal(track);
+    expect(vi.mocked(nativeJson).mock.calls).toHaveLength(3);
+    for (const [, init] of vi.mocked(nativeJson).mock.calls) {
+      expect(init).toMatchObject({
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': 'BitChord/v1.10',
+        },
+      });
+    }
+  });
+
+  it('sends title and artist params during resolveExternal while omitting them in typed searchSources', async () => {
+    vi.mocked(nativeJson)
+      .mockResolvedValueOnce({
+        tracks: [{ id: 't1', title: 'Test Song', artist: 'Test Artist', duration: 180 }],
+      })
+      .mockResolvedValueOnce({ url: 'https://cdn.example.com/t1.flac', codec: 'flac' })
+      .mockResolvedValueOnce({ tracks: [] });
+    await resolveExternal(track);
+    const resolveSearchUrl = new URL(String(vi.mocked(nativeJson).mock.calls[0]?.[0]));
+    expect(resolveSearchUrl.searchParams.get('title')).toBe('Test Song');
+    expect(resolveSearchUrl.searchParams.get('artist')).toBe('Test Artist');
+
+    await searchSources('Test Song');
+    const typedSearchUrl = new URL(String(vi.mocked(nativeJson).mock.calls[2]?.[0]));
+    expect(typedSearchUrl.searchParams.get('q')).toBe('Test Song');
+    expect(typedSearchUrl.searchParams.has('title')).toBe(false);
+    expect(typedSearchUrl.searchParams.has('artist')).toBe(false);
+  });
+
+  it('retries HTTP 429 with Retry-After on addon requests while inspectSource surfaces 429 immediately', async () => {
+    vi.mocked(nativeJson).mockRejectedValueOnce(
+      Object.assign(new Error('HTTP 429'), { status: 429, retryAfter: '2' }),
+    );
+    const health = await inspectSource(bluebit);
+    expect(health.health.ok).toBe(false);
+    expect(health.health.text).toContain('rate limiting');
+    expect(nativeJson).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers();
+    try {
+      vi.mocked(nativeJson)
+        .mockRejectedValueOnce(Object.assign(new Error('HTTP 429'), { status: 429, retryAfter: '1' }))
+        .mockResolvedValueOnce({
+          tracks: [{ id: 't1', title: 'Test Song', artist: 'Test Artist', duration: 180 }],
+        });
+      const pending = searchSource(bluebit, 'Test Song');
+      await vi.advanceTimersByTimeAsync(1000);
+      const rows = await pending;
+      expect(rows).toHaveLength(1);
+      expect(nativeJson).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('parses DASH format, quality-text specs, 1411 kbps bitrate, .flac extension and audio/flac mimeType', () => {
+    const dashStream = parseStream(
+      {
+        url: 'https://im-fa.manifest.tidal.com/1/manifests/abc',
+        format: 'dash',
+        quality: 'Tidal · Hi-Res FLAC (DASH) 24-bit 96 kHz',
+        streamQuality: '[Tidal] HI_RES_LOSSLESS',
+      },
+      'Tidal',
+    );
+    expect(dashStream).toMatchObject({
+      manifest: 'dash',
+      codec: null,
+      bitDepth: 24,
+      sampleRateHz: 96000,
+    });
+
+    expect(
+      parseStream(
+        { url: 'https://cdn.example.com/audio', codec: 'flac', bitrate: 1411 },
+        'Source',
+      ).bitrateKbps,
+    ).toBe(1411);
+
+    expect(
+      parseStream({ url: 'https://cdn.example.com/track.flac?token=1' }, 'Source').codec,
+    ).toBe('flac');
+
+    expect(
+      parseStream(
+        { url: 'https://cdn.example.com/stream', mimeType: 'audio/flac' },
+        'Source',
+      ).codec,
+    ).toBe('flac');
+
+    expect(
+      parseStream(
+        { url: 'https://cdn.example.com/stream', quality: '320 kbps' },
+        'Source',
+      ).bitrateKbps,
+    ).toBe(320);
+  });
+
+  it('accepts DASH Hi-Res FLAC, unlabeled HI_RES_LOSSLESS, bare URLs, and string or omitted durations', async () => {
+    for (const [row, streamRow] of [
+      [
+        { id: 'dash', title: 'Test Song', artist: 'Test Artist', duration: '180' },
+        {
+          url: 'https://im-fa.manifest.tidal.com/1/manifests/abc',
+          format: 'dash',
+          quality: 'Tidal · Hi-Res FLAC (DASH)',
+          streamQuality: '[Tidal] HI_RES_LOSSLESS',
+        },
+      ],
+      [
+        { id: 'unlabeled', title: 'Test Song', artist: 'Test Artist' },
+        { url: 'https://cdn.example.com/audio', quality: 'HI_RES_LOSSLESS' },
+      ],
+      [
+        { id: 'bare', title: 'Test Song', artist: 'Test Artist', duration: 180 },
+        { url: 'https://cdn.example.com/audio' },
+      ],
+    ] as const) {
+      clearSourceCaches();
+      vi.mocked(nativeJson)
+        .mockResolvedValueOnce({ tracks: [row] })
+        .mockResolvedValueOnce(streamRow);
+      const resolved = await resolveExternal(track);
+      expect(resolved?.url).toBe(streamRow.url);
+    }
+  });
+
+  it('uses 320 kbps addon fallback over YouTube and refuses 128 kbps downgrade', async () => {
+    vi.mocked(nativeJson)
+      .mockResolvedValueOnce({
+        tracks: [{ id: 'mp3-320', title: 'Test Song', artist: 'Test Artist', duration: 180 }],
+      })
+      .mockResolvedValueOnce({
+        url: 'https://cdn.example.com/song.mp3',
+        codec: 'mp3',
+        bitrate: 320,
+      });
+    await expect(resolveExternal(track)).resolves.toMatchObject({
+      codec: 'mp3',
+      bitrateKbps: 320,
+    });
+
+    clearSourceCaches();
+    vi.mocked(nativeJson)
+      .mockResolvedValueOnce({
+        tracks: [{ id: 'mp3-128', title: 'Test Song', artist: 'Test Artist', duration: 180 }],
+      })
+      .mockResolvedValueOnce({
+        url: 'https://cdn.example.com/song128.mp3',
+        codec: 'mp3',
+        bitrate: 128,
+      });
+    await expect(resolveExternal(track)).resolves.toBeNull();
+  });
+
+  it('survives pruneSourceCaches while resolving matches', async () => {
+    const rows = Array.from({ length: 70 }, (_, i) => ({
+      id: `t${i}`,
+      title: 'Test Song',
+      artist: 'Test Artist',
+      duration: 180,
+    }));
+    vi.mocked(nativeJson)
+      .mockResolvedValueOnce({ tracks: rows })
+      .mockImplementation(async (url) => {
+        if (String(url).includes('/stream/')) {
+          pruneSourceCaches();
+          return { url: 'https://cdn.example.com/t.flac', codec: 'flac' };
+        }
+        return { tracks: [] };
+      });
+    sourceTracks.clear();
+    await expect(resolveExternal(track)).resolves.toMatchObject({ codec: 'flac' });
+  });
+
+  it('prefers /stream/{id} before falling back to streamURL, and skips /stream when omitted from manifest', async () => {
+    const rowTrack: SourceTrack = {
+      videoId: 'bcsrc:source:t1',
+      title: 'Test Song',
+      artists: [{ name: 'Test Artist', id: null }],
+      album: null,
+      durationSec: 180,
+      explicit: false,
+      thumbnail: null,
+      index: null,
+      plays: null,
+      sourceId: 'source',
+      nativeId: 't1',
+      sourceName: 'BluBit',
+      format: 'mp3',
+      quality: 'HIGH',
+      streamURL: 'https://cdn.example.com/inline.mp3',
+      allowDownloads: true,
+    };
+
+    vi.mocked(nativeJson).mockResolvedValueOnce({
+      url: 'https://cdn.example.com/full.flac',
+      codec: 'flac',
+    });
+    await expect(resolveSourceTrack(rowTrack)).resolves.toMatchObject({
+      url: 'https://cdn.example.com/full.flac',
+      codec: 'flac',
+    });
+
+    clearSourceCaches();
+    vi.mocked(nativeJson).mockRejectedValueOnce(new Error('stream unavailable'));
+    await expect(resolveSourceTrack(rowTrack)).resolves.toMatchObject({
+      url: 'https://cdn.example.com/inline.mp3',
+      codec: 'mp3',
+    });
+
+    clearSourceCaches();
+    useSources.setState({
+      sources: [{ ...bluebit, manifest: { id: 'inline-only', resources: ['search'] } }],
+    });
+    vi.mocked(nativeJson).mockClear();
+    await expect(resolveSourceTrack(rowTrack)).resolves.toMatchObject({
+      url: 'https://cdn.example.com/inline.mp3',
+    });
+    expect(nativeJson).not.toHaveBeenCalled();
+  });
 });

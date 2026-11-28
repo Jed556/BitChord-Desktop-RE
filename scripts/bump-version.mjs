@@ -84,7 +84,8 @@ export function findLastBumpCommit(targetAfter = 'HEAD') {
   try {
     const tag = git('describe', '--tags', '--abbrev=0', '--first-parent', '--match', `${config.tagPrefix}[0-9]*`, targetAfter);
     releaseVersion(tag);
-    taggedCommit = existsRef(tag);
+    const candidate = existsRef(tag);
+    if (getVersionAtCommit(candidate)) taggedCommit = candidate;
   } catch {}
 
   // Compare actual versions; -S '"version"' only finds changes in occurrence count.

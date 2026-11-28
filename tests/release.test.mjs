@@ -146,7 +146,7 @@ function releaseRepository(t, version = '1.9.1') {
 
 test('first automatic release uses the configured version and ignores upstream and unrelated tags', t => {
   const { git, run } = releaseRepository(t, '1.9.1-beta');
-  git('tag', 'v1.9.1');
+  git('tag', 'v1.9.1', git('commit-tree', 'HEAD^{tree}', '-m', 'Upstream Android release'));
   git('tag', `${config.tagPrefix}99.0.0`, git('commit-tree', 'HEAD^{tree}', '-m', 'Unrelated history'));
   git('commit', '--allow-empty', '-m', 'feat!: major desktop update');
   for (const args of [['next-version'], ['next-version', ''], ['next-version', 'auto']]) {
@@ -160,7 +160,7 @@ test('first automatic release uses the configured version and ignores upstream a
 test('automatic version uses only unreleased commits and keeps beta commits in the stable range', t => {
   const { git, run } = releaseRepository(t);
   git('tag', `${config.tagPrefix}1.9.1`);
-  git('tag', 'v9.9.9');
+  git('tag', 'android-v9.9.9');
   git('tag', `${config.tagPrefix}99.0.0`, git('commit-tree', 'HEAD^{tree}', '-m', 'Unrelated history'));
   const check = version => {
     const result = run('next-version');
@@ -209,7 +209,7 @@ test('beta checkbox appends -beta, reuses tagged commits, rejects collisions on 
   git('commit', '--allow-empty', '-m', 'fix: beta regression');
   const collided = beta('next-version');
   assert.notEqual(collided.status, 0);
-  assert.match(collided.stderr, /Beta tag desktop-v1\.10\.0-beta already exists/);
+  assert.match(collided.stderr, /Beta tag v1\.10\.0-beta already exists/);
   check('1.10.0', run);
   git('commit', '--allow-empty', '-m', 'feat!: replace device API');
   check('2.0.0-beta');
@@ -228,7 +228,7 @@ test('first beta release, explicit overrides and validation respect the beta che
   git('commit', '--allow-empty', '-m', 'fix: initial beta regression');
   const collided = beta('next-version');
   assert.notEqual(collided.status, 0);
-  assert.match(collided.stderr, /Beta tag desktop-v1\.9\.1-beta already exists/);
+  assert.match(collided.stderr, /Beta tag v1\.9\.1-beta already exists/);
   check('1.11.0-beta', '1.11.0');
   check('1.11.0-beta', '1.11.0-beta');
   assert.notEqual(beta('next-version', '1.11.0-beta.2').status, 0);
@@ -259,7 +259,7 @@ test('maintenance-only history stops automatic preparation before changing files
   git('commit', '--allow-empty', '-m', 'docs: update readme');
   const result = run('prepare', 'auto');
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /No release-worthy commits since desktop-v1\.9\.1/);
+  assert.match(result.stderr, /No release-worthy commits since v1\.9\.1/);
   assert.equal(git('status', '--porcelain'), '');
   const override = run('next-version', '1.10.0-beta.1');
   assert.equal(override.status, 0, override.stderr);
@@ -393,7 +393,7 @@ test('prepare current with BETA_RELEASE pushes detached -beta tag without advanc
   const pushes = readFileSync(pushLog, 'utf8').trim().split(/\r?\n/).map(line => JSON.parse(line));
   assert.deepEqual(pushes, [['push', 'origin', `refs/tags/${config.tagPrefix}1.10.0-beta`]]);
 
-  // Retrying on the same main commit reuses desktop-v1.10.0-beta.
+  // Retrying on the same main commit reuses v1.10.0-beta.
   git('checkout', 'main');
   const retry = runPrepare(join(directory, 'dist/github-output-2'));
   assert.equal(retry.status, 0, retry.stderr);
@@ -407,7 +407,7 @@ test('prepare current with BETA_RELEASE pushes detached -beta tag without advanc
   git('update-ref', 'refs/remotes/origin/main', 'HEAD');
   const second = runPrepare(join(directory, 'dist/github-output-3'));
   assert.notEqual(second.status, 0);
-  assert.match(second.stderr, /Beta tag desktop-v1\.10\.0-beta already exists/);
+  assert.match(second.stderr, /Beta tag v1\.10\.0-beta already exists/);
 });
 
 test('beta notes include only changes since the previous release while stable notes aggregate all intermediate betas', t => {
@@ -469,7 +469,7 @@ test('beta notes include only changes since the previous release while stable no
   assert.equal(readFileSync(b2Range, 'utf8'), `${beta1Source}..HEAD`);
   assert.match(beta2Preview.stdout, /second beta repair/);
   assert.doesNotMatch(beta2Preview.stdout, /first beta feature/);
-  assert.match(beta2Preview.stdout, /compare\/desktop-v1\.10\.0-beta\.\.\.desktop-v1\.10\.1-beta/);
+  assert.match(beta2Preview.stdout, /compare\/v1\.10\.0-beta\.\.\.v1\.10\.1-beta/);
 
   const b3Range = join(directory, 'dist/range-b3');
   const beta3Preview = preview('1.10.2-beta', b3Range);
@@ -477,7 +477,7 @@ test('beta notes include only changes since the previous release while stable no
   assert.equal(readFileSync(b3Range, 'utf8'), `${beta2Source}..HEAD`);
   assert.match(beta3Preview.stdout, /final polish before stable/);
   assert.doesNotMatch(beta3Preview.stdout, /first beta feature|second beta repair/);
-  assert.match(beta3Preview.stdout, /compare\/desktop-v1\.10\.1-beta\.\.\.desktop-v1\.10\.2-beta/);
+  assert.match(beta3Preview.stdout, /compare\/v1\.10\.1-beta\.\.\.v1\.10\.2-beta/);
 
   const stableRange = join(directory, 'dist/range-stable');
   const stablePreview = preview('1.10.2', stableRange);
@@ -486,7 +486,7 @@ test('beta notes include only changes since the previous release while stable no
   assert.match(stablePreview.stdout, /first beta feature/);
   assert.match(stablePreview.stdout, /second beta repair/);
   assert.match(stablePreview.stdout, /final polish before stable/);
-  assert.match(stablePreview.stdout, /compare\/desktop-v1\.9\.1\.\.\.desktop-v1\.10\.2/);
+  assert.match(stablePreview.stdout, /compare\/v1\.9\.1\.\.\.v1\.10\.2/);
 
   assert.ok(compareReleaseVersions('1.10.0', '1.10.0-beta') > 0);
   assert.ok(compareReleaseVersions('1.10.1-beta', '1.10.0') > 0);
@@ -672,12 +672,12 @@ test('notes omit empty groups and maintenance, retain breaking changes and dedup
   }
   assert.match(notes, /> \[!NOTE\]\n> macOS and Linux support should work in theory/);
   assert.match(notes, /https:\/\/github\.com\/Jed556\/BitChord-Desktop-RE\/issues/);
-  assert.match(notes, /compare\/desktop-v1\.9\.1\.\.\.desktop-v1\.10\.0/);
+  assert.match(notes, /compare\/v1\.9\.1\.\.\.v1\.10\.0/);
   const first = renderNotes({}, '1.9.1', config.repository);
   assert.doesNotMatch(first, /### ✨|### 🛠️|### 🐛|### ❤️/);
-  assert.doesNotMatch(first, /<!-- release-prepared: desktop-v1\.9\.1 -->\n\n---/);
+  assert.doesNotMatch(first, /<!-- release-prepared: v1\.9\.1 -->\n\n---/);
   assert.match(first, /### 📥 Downloads & Installation/);
-  assert.match(first, /commits\/desktop-v1\.9\.1/);
+  assert.match(first, /commits\/v1\.9\.1/);
 });
 
 function fixtures() {
@@ -788,7 +788,7 @@ test('package-release collect validates assets, verifies signatures, and writes 
   for (const name of ['package-release.mjs', 'release-lib.mjs', 'release-config.mjs']) {
     cpSync(new URL(`../scripts/${name}`, import.meta.url), join(directory, 'scripts', name));
   }
-  writeFileSync(join(directory, 'RELEASE.md'), '<!-- release-prepared: desktop-v1.10.0 -->\n\nNotes');
+  writeFileSync(join(directory, 'RELEASE.md'), '<!-- release-prepared: v1.10.0 -->\n\nNotes');
   const payload = Buffer.from('signed binary');
   const { key, encoded } = createSignedPayload(payload);
   const version = '1.10.0';
@@ -824,7 +824,7 @@ test('package-release collect validates assets, verifies signatures, and writes 
   const latest = JSON.parse(readFileSync(join(directory, 'dist/release-assets/latest.json'), 'utf8'));
   assert.equal(latest.version, version);
   assert.deepEqual(Object.keys(latest.platforms).sort(), [...platforms].sort());
-  assert.match(latest.notes, /desktop-v1\.10\.0/);
+  assert.match(latest.notes, /v1\.10\.0/);
   assert.ok(existsSync(join(directory, 'dist/release-assets/checksums.txt')));
 });
 
@@ -839,7 +839,7 @@ for (const mode of ['new', 'draft', 'published', 'upload-fails', 'new-prerelease
         import { writeFileSync } from 'node:fs';
         const mode = process.env.TEST_RELEASE_MODE;
         const calls = [];
-        const release = { id: 1, draft: mode !== 'published', assets: [], body: 'Edited draft notes', upload_url: 'https://uploads.github.com/repos/example/app/releases/1/assets{?name}', html_url: 'https://github.com/example/app/releases/tag/desktop-v1.10.0' };
+        const release = { id: 1, draft: mode !== 'published', assets: [], body: 'Edited draft notes', upload_url: 'https://uploads.github.com/repos/example/app/releases/1/assets{?name}', html_url: 'https://github.com/example/app/releases/tag/v1.10.0' };
         process.on('exit', () => writeFileSync('calls.json', JSON.stringify(calls)));
         globalThis.fetch = async (input, options = {}) => {
           const url = new URL(input);
@@ -878,6 +878,7 @@ for (const mode of ['new', 'draft', 'published', 'upload-fails', 'new-prerelease
       }
       const creation = calls.find(call => call.method === 'POST' && call.path.endsWith('/releases'));
       if (['new', 'new-prerelease'].includes(mode)) {
+        assert.equal(creation.body.name, `${config.tagPrefix}${version}`);
         assert.equal(creation.body.body, 'Prepared release notes');
         assert.equal(creation.body.prerelease, mode.includes('prerelease'));
       }

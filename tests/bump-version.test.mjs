@@ -475,14 +475,14 @@ test('release tags bound rewrites and optional Cargo lockfiles stay synchronized
   let result = runBump('--commit');
   assert.equal(result.status, 0, result.stderr);
   const released = git('rev-parse', 'HEAD');
-  git('tag', 'desktop-v8.1.0');
+  git('tag', 'v8.1.0');
   git('commit', '--allow-empty', '-m', 'fix: after release');
   result = runBump('--commit');
   assert.equal(result.status, 0, result.stderr);
   assertVersionAt(git, 'HEAD', '8.1.1');
   assert.ok(git('show', 'HEAD:Cargo.lock').includes('version = "8.1.1"'));
   assert.equal(git('rev-parse', 'HEAD^'), released);
-  assert.equal(git('rev-parse', 'desktop-v8.1.0'), released);
+  assert.equal(git('rev-parse', 'v8.1.0'), released);
 });
 
 test('workflow supports detached checkouts without configured git identity', t => {

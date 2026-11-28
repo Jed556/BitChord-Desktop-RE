@@ -502,7 +502,7 @@ pub(crate) async fn perform_http(
     let mut call = backend
         .client
         .request(method, url)
-        .timeout(Duration::from_secs(30));
+        .timeout(Duration::from_secs(45));
     for (key, value) in request.headers {
         call = call.header(&key, &value);
     }
@@ -541,9 +541,10 @@ pub(crate) async fn perform_http(
         bytes.extend_from_slice(&chunk);
     }
     let textual = headers.get("content-type").is_none_or(|t| {
+        let lower = t.to_ascii_lowercase();
         ["text", "json", "javascript", "xml"]
             .iter()
-            .any(|s| t.contains(s))
+            .any(|s| lower.contains(s))
     });
     let (body, body_encoding) = if textual {
         (
@@ -1087,5 +1088,60 @@ mod media_registry_tests {
             registry.find_or_insert(|m| m.url == "https://a", || media_entry("https://a"));
         assert_eq!(first, second);
         assert_eq!(registry.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod http_tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[tokio::test]
+    async fn perform_http_forwards_custom_headers_and_decodes_case_insensitive_json() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = vec![0; 4096];
+            let length = stream.read(&mut request).await.unwrap();
+            let text = String::from_utf8_lossy(&request[..length]).to_lowercase();
+            assert!(text.contains("user-agent: bitchord/v1.10"));
+            assert!(text.contains("accept: application/json"));
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: Application/JSON\r\nContent-Length: 13\r\n\r\n{\"ok\":true}\r\n",
+                )
+                .await
+                .unwrap();
+        });
+        let backend = Backend {
+            client: reqwest::Client::builder()
+                .user_agent(crate::providers::USER_AGENT)
+                .build()
+                .unwrap(),
+            media: Arc::new(Mutex::new(MediaRegistry::default())),
+            store: Arc::new(Mutex::new(HashMap::new())),
+            path: PathBuf::from("settings.json"),
+            port: 0,
+        };
+        let response = perform_http(
+            &backend,
+            HttpRequest {
+                url: format!("http://{address}/manifest.json"),
+                method: Some("GET".into()),
+                headers: HashMap::from([
+                    ("Accept".into(), "application/json".into()),
+                    ("User-Agent".into(), "BitChord/v1.10".into()),
+                ]),
+                body: None,
+                body_encoding: None,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status, 200);
+        assert_eq!(response.body_encoding, "text");
+        assert!(response.body.contains("{\"ok\":true}"));
+        server.await.unwrap();
     }
 }

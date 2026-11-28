@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { Search } from 'lucide-svelte';
   import { useSearch, useSuggestions } from '@/data/music/queries';
   import { navigate } from '@/routes';
@@ -7,11 +8,33 @@
   import type { Shelf } from '@/data/music/types';
   let { query = '' }: { query?: string } = $props();
   let input = $state('');
+  let liveQuery = $state('');
+  let renderedSuggestions = $state<{ text: string }[]>([]);
   $effect(() => {
     input = query;
+    liveQuery = query.trim();
   });
-  const results = useSearch(() => query),
+  $effect(() => {
+    const trimmed = input.trim();
+    if (!trimmed) {
+      liveQuery = '';
+      return;
+    }
+    if (trimmed === untrack(() => liveQuery)) return;
+    const timer = setTimeout(() => {
+      liveQuery = trimmed;
+    }, 300);
+    return () => clearTimeout(timer);
+  });
+  const results = useSearch(() => liveQuery),
     suggestions = useSuggestions(() => input);
+  $effect(() => {
+    const list = suggestions.data?.queries;
+    if (list?.length) renderedSuggestions = list;
+  });
+  const showSuggestions = $derived(
+    input.trim().length > 0 && input.trim() !== query.trim() && !!suggestions.data?.queries.length,
+  );
   const shelves = $derived.by(() => {
     if (!results.data) return [];
     const data = results.data;
@@ -33,7 +56,10 @@
       })) as Shelf[];
   });
   function submit(value = input) {
-    navigate(`/search?q=${encodeURIComponent(value.trim())}`);
+    const trimmed = value.trim();
+    input = trimmed;
+    liveQuery = trimmed;
+    navigate(`/search${trimmed ? `?q=${encodeURIComponent(trimmed)}` : ''}`);
   }
 </script>
 
@@ -51,19 +77,25 @@
     type="search"
     placeholder="Songs, albums, artists"
     bind:value={input}
-  /><button class="primary" type="submit">Search</button>
+  />
 </form>
-{#if input.trim() && input !== query && suggestions.data?.queries.length}<div class="suggestions">
-    {#each suggestions.data.queries as suggestion}<button onclick={() => submit(suggestion.text)}
-        >{suggestion.text}</button
-      >{/each}
-  </div>{/if}
-{#if query}<QueryState
+<div class="suggestions-reveal" data-open={showSuggestions} aria-hidden={!showSuggestions}>
+  <div class="suggestions-mask">
+    <div class="suggestions">
+      {#each renderedSuggestions as suggestion (suggestion.text)}<button
+          type="button"
+          tabindex={showSuggestions ? 0 : -1}
+          onclick={() => submit(suggestion.text)}>{suggestion.text}</button
+        >{/each}
+    </div>
+  </div>
+</div>
+{#if liveQuery}<QueryState
     pending={results.isLoading}
     error={results.error}
     empty={!!results.data && !shelves.length}
     retry={() => results.refetch()}
-  />{#key query}<Shelves {shelves} />{/key}{:else}<div class="empty-state">
+  /><Shelves {shelves} />{:else}<div class="empty-state">
     <h2>Find your next song</h2>
     <p>Search YouTube Music for songs, artists, albums, and playlists.</p>
   </div>{/if}

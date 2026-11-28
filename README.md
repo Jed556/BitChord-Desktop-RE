@@ -3,9 +3,7 @@
 <br/>
 <br/>
 
-<img src="Logo.png" alt="BitChord app icon" width="200" />
-
-# BitChord Desktop RE
+<img src="Logo.png" alt="BitChord Desktop RE" width="388" />
 
 ### Redesigned & Revived Cross-Platform Desktop Client for BitChord
 

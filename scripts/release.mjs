@@ -18,11 +18,15 @@ const isAncestor = (ancestor, descendant) => {
   try { git('merge-base', '--is-ancestor', ancestor, descendant); return true; } catch { return false; }
 };
 
-function desktopHistoryBaseline() {
-  const firstDesktopCommit = git('log', '--first-parent', '--reverse', '--format=%H', 'HEAD', '--', config.packageFile)
+function firstDesktopCommit() {
+  return git('log', '--first-parent', '--reverse', '--format=%H', 'HEAD', '--', config.packageFile)
     .split('\n')
-    .filter(Boolean)[0];
-  return firstDesktopCommit ? existsRef(`${firstDesktopCommit}^1`) : null;
+    .filter(Boolean)[0] || null;
+}
+
+function desktopHistoryBaseline() {
+  const firstCommit = firstDesktopCommit();
+  return firstCommit ? existsRef(`${firstCommit}^1`) : null;
 }
 const text = path => readFile(path, 'utf8');
 
@@ -44,12 +48,15 @@ function reachableReleaseTags({ stableOnly = false } = {}) {
   const pattern = stableOnly
     ? new RegExp(`^${config.tagPrefix}(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$`)
     : null;
+  const firstDesktop = firstDesktopCommit();
   const matched = [];
   for (const name of tags) {
     if (pattern && !pattern.test(name)) continue;
     try { releaseVersion(name); } catch { continue; }
     const anchor = releaseAnchor(name, mergedTags);
-    if (anchor) matched.push({ tag: name, anchor });
+    if (!anchor) continue;
+    if (firstDesktop && !isAncestor(firstDesktop, anchor)) continue;
+    matched.push({ tag: name, anchor });
   }
   matched.sort((a, b) => compareReleaseVersions(b.tag, a.tag));
   return matched;

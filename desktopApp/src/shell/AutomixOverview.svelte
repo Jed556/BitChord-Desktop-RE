@@ -16,8 +16,12 @@
     $player.queue[$player.index + 1] ?? ($player.repeat === 'all' ? $player.queue[0] : undefined),
   );
   const snapshot = $derived($player.automixState);
+  let smoothProgress = $state<number | null>(null);
+  let anchor: { key: string; startsIn: number; at: number } | null = null;
+  let wasPlaying = false;
   const live = $derived(
-    snapshot?.state === 'scheduled' && snapshot.startsInSec !== null && snapshot.startsInSec <= 0,
+    smoothProgress !== null ||
+      (snapshot?.state === 'scheduled' && snapshot.startsInSec !== null && snapshot.startsInSec <= 0),
   );
   const overview = $derived(
     $player.automix &&
@@ -67,9 +71,61 @@
     overview?.envelope?.durationSec ?? snapshot?.transitionDuration ?? null,
   );
   const startsIn = $derived(snapshot?.startsInSec ?? null);
-  const progress = $derived(
-    live && overlapDuration && startsIn !== null ? -startsIn / overlapDuration : null,
-  );
+  $effect(() => {
+    const scheduled = snapshot?.state === 'scheduled';
+    const dur = overlapDuration;
+    const rawStartsIn = startsIn;
+    const playing = $player.status === 'playing';
+    const key = snapshot
+      ? `${snapshot.currentKey ?? ''}:${snapshot.nextKey ?? ''}:${snapshot.transitionAt ?? ''}`
+      : '';
+
+    if (!scheduled || !dur || dur <= 0 || rawStartsIn === null) {
+      anchor = null;
+      wasPlaying = playing;
+      smoothProgress = null;
+      return;
+    }
+
+    const now = performance.now();
+    if (!anchor || anchor.key !== key) {
+      anchor = { key, startsIn: rawStartsIn, at: now };
+    } else if (playing) {
+      if (!wasPlaying) {
+        anchor = { key, startsIn: rawStartsIn, at: now };
+      } else {
+        const predictedStartsIn = anchor.startsIn - (now - anchor.at) / 1000;
+        if (Math.abs(predictedStartsIn - rawStartsIn) > 0.15) {
+          anchor = { key, startsIn: rawStartsIn, at: now };
+        }
+      }
+    } else if (wasPlaying) {
+      anchor = { key, startsIn: anchor.startsIn - (now - anchor.at) / 1000, at: now };
+    } else if (Math.abs(anchor.startsIn - rawStartsIn) > 0.15) {
+      anchor = { key, startsIn: rawStartsIn, at: now };
+    }
+    wasPlaying = playing;
+
+    const computeProgress = (t: number) => {
+      if (!anchor) return null;
+      const curStartsIn = playing ? anchor.startsIn - (t - anchor.at) / 1000 : anchor.startsIn;
+      if (curStartsIn > 0) return null;
+      return Math.max(0, Math.min(1, -curStartsIn / dur));
+    };
+
+    smoothProgress = computeProgress(now);
+    if (!playing) return;
+
+    let raf = 0;
+    const tick = (t: number) => {
+      smoothProgress = computeProgress(t);
+      if (smoothProgress === null || smoothProgress < 1) {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  });
   function artwork(videoId: string): string | null {
     if ($player.nowPlaying?.videoId === videoId) return $player.nowPlaying.artworkUrl;
     return $player.queue.find((entry) => entry.track.videoId === videoId)?.track.thumbnail ?? null;
@@ -90,7 +146,7 @@
         {outgoing}
         {incoming}
         envelope={planned ? overview?.envelope : undefined}
-        {progress}
+        progress={smoothProgress}
         duration={planned ? overlapDuration : null}
         planning={!timedOut && !overview && $player.automix}
       />

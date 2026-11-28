@@ -25,7 +25,7 @@ if (existing.ok) {
   }
 } else if (existing.status !== 404) throw new Error(`Cannot look up release: ${existing.status}`);
 else release = await api('/releases', { method: 'POST', body: JSON.stringify({
-  tag_name: tag, target_commitish: process.env.RELEASE_SHA, name: `${config.name} ${tag}`,
+  tag_name: tag, target_commitish: process.env.RELEASE_SHA, name: tag,
   body: await readFile('RELEASE.md', 'utf8'), draft: true, prerelease: version.includes('-'),
 }) });
 

@@ -158,6 +158,7 @@ export function useSearch(input: Value<string>) {
   return useQuery(() => ({
     ...searchQuery(read(input)),
     enabled: status.ready && read(input).trim().length > 0,
+    placeholderData: (previous) => (read(input).trim().length > 0 ? previous : undefined),
   }));
 }
 export function useBrowse(input: Value<BrowseLink>) {

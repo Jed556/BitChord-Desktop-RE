@@ -1,7 +1,7 @@
 export const config = {
   "name": "BitChord Desktop RE",
   "repository": "Jed556/BitChord-Desktop-RE",
-  "tagPrefix": "desktop-v",
+  "tagPrefix": "v",
   "appPath": "desktopApp/",
   "packageFile": "desktopApp/package.json",
   "cargoPackage": "bitchord-desktop",
