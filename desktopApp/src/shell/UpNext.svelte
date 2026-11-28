@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { get } from 'svelte/store';
   import { createVirtualizer } from '@tanstack/svelte-virtual';
   import { Infinity as InfinityIcon, X } from 'lucide-svelte';
@@ -32,9 +32,15 @@
   let dragFrom = $state<number | null>(null);
   let dragOverIndex = $state<number | null>(null);
   let dragOverPos = $state<'before' | 'after' | null>(null);
+  let dragPreview = $state<{
+    entry: QueueEntry;
+    width: number;
+    height: number;
+    left: number;
+    top: number;
+  } | null>(null);
   let scrollEl = $state<HTMLDivElement | null>(null);
 
-  const canClear = $derived(queue.length > 1 && index < queue.length - 1);
   const autoplayAt = $derived(
     autoplaySectionStart(
       queue.map((e) => e.tier),
@@ -178,72 +184,199 @@
 
   const virtualItems = $derived(virtual ? $virtualizer.getVirtualItems() : []);
 
-  function handleDragStart(e: DragEvent, at: number) {
-    if (!e.dataTransfer) return;
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', String(at));
-    e.dataTransfer.setData('application/x-bitchord-queue', String(at));
-    dragFrom = at;
+  interface PendingDrag {
+    at: number;
+    entry: QueueEntry;
+    startX: number;
+    startY: number;
+    offsetY: number;
+    width: number;
+    height: number;
+    left: number;
+    threshold: number;
   }
 
-  function handleDragOver(e: DragEvent, at: number) {
-    if (dragFrom === null) return;
-    e.preventDefault();
-    if (e.dataTransfer) {
-      e.dataTransfer.dropEffect = 'move';
+  let pendingDrag: PendingDrag | null = null;
+  let activePointerId: number | null = null;
+  let lastClientY = 0;
+  let autoScrollRaf = 0;
+  let lastScrollFrame = 0;
+  let suppressClickUntil = 0;
+  let savedUserSelect = '';
+  let savedCursor = '';
+
+  function updateDropTarget(clientY: number) {
+    if (!scrollEl || dragFrom === null) return;
+    const nodes = Array.from(scrollEl.querySelectorAll<HTMLElement>('[data-queue-drop-index]'));
+    const targets = nodes
+      .map((el) => ({
+        at: Number(el.dataset.queueDropIndex),
+        rect: el.getBoundingClientRect(),
+      }))
+      .filter((item) => Number.isFinite(item.at))
+      .sort((a, b) => a.rect.top - b.rect.top);
+    if (!targets.length) return;
+
+    const first = targets[0]!;
+    const last = targets[targets.length - 1]!;
+    if (clientY < first.rect.top) {
+      dragOverIndex = first.at;
+      dragOverPos = first.at === index ? 'after' : 'before';
+      return;
     }
-    if (at === index) {
-      dragOverIndex = index;
+    if (clientY > last.rect.bottom) {
+      dragOverIndex = last.at;
       dragOverPos = 'after';
       return;
     }
-    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    const midY = rect.top + rect.height / 2;
-    const pos = e.clientY < midY ? 'before' : 'after';
-    dragOverIndex = at;
-    dragOverPos = pos;
-  }
-
-  function handleDragLeave(e: DragEvent, at: number) {
-    if (dragOverIndex === at) {
-      const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-      if (
-        e.clientY < rect.top ||
-        e.clientY >= rect.bottom ||
-        e.clientX < rect.left ||
-        e.clientX >= rect.right
-      ) {
-        dragOverIndex = null;
-        dragOverPos = null;
+    for (const target of targets) {
+      if (clientY <= target.rect.bottom) {
+        if (target.at === index) {
+          dragOverIndex = index;
+          dragOverPos = 'after';
+        } else {
+          const midY = target.rect.top + target.rect.height / 2;
+          dragOverIndex = target.at;
+          dragOverPos = clientY < midY ? 'before' : 'after';
+        }
+        return;
       }
     }
   }
 
-  function handleDragEnd() {
+  function startAutoScroll() {
+    if (autoScrollRaf) return;
+    lastScrollFrame = performance.now();
+    const step = (now: number) => {
+      autoScrollRaf = 0;
+      if (dragFrom === null || !scrollEl) return;
+      const dt = Math.min(1 / 30, Math.max(0, (now - lastScrollFrame) / 1000));
+      lastScrollFrame = now;
+      const rect = scrollEl.getBoundingClientRect();
+      const zone = 44;
+      let speed = 0;
+      if (lastClientY < rect.top + zone) {
+        const ratio = Math.min(1, Math.max(0.15, (rect.top + zone - lastClientY) / zone));
+        speed = -360 * ratio;
+      } else if (lastClientY > rect.bottom - zone) {
+        const ratio = Math.min(1, Math.max(0.15, (lastClientY - (rect.bottom - zone)) / zone));
+        speed = 360 * ratio;
+      }
+      if (speed !== 0) {
+        scrollEl.scrollTop += speed * dt;
+        updateDropTarget(lastClientY);
+      }
+      autoScrollRaf = requestAnimationFrame(step);
+    };
+    autoScrollRaf = requestAnimationFrame(step);
+  }
+
+  function stopAutoScroll() {
+    if (autoScrollRaf) {
+      cancelAnimationFrame(autoScrollRaf);
+      autoScrollRaf = 0;
+    }
+  }
+
+  function stopPointerDrag() {
+    window.removeEventListener('pointermove', onWindowPointerMove);
+    window.removeEventListener('pointerup', onWindowPointerUp);
+    window.removeEventListener('pointercancel', onWindowPointerCancel);
+    stopAutoScroll();
+    if (dragFrom !== null) {
+      document.body.style.userSelect = savedUserSelect;
+      document.body.style.cursor = savedCursor;
+    }
+    pendingDrag = null;
+    activePointerId = null;
     dragFrom = null;
     dragOverIndex = null;
     dragOverPos = null;
+    dragPreview = null;
   }
 
-  function handleDrop(at: number) {
+  function onWindowPointerMove(e: PointerEvent) {
+    if (e.pointerId !== activePointerId || !pendingDrag) return;
+    lastClientY = e.clientY;
+    if (dragFrom === null) {
+      const dist = Math.hypot(e.clientX - pendingDrag.startX, e.clientY - pendingDrag.startY);
+      if (dist < pendingDrag.threshold) return;
+      dragFrom = pendingDrag.at;
+      dragPreview = {
+        entry: pendingDrag.entry,
+        width: pendingDrag.width,
+        height: pendingDrag.height,
+        left: pendingDrag.left,
+        top: e.clientY - pendingDrag.offsetY,
+      };
+      savedUserSelect = document.body.style.userSelect;
+      savedCursor = document.body.style.cursor;
+      document.body.style.userSelect = 'none';
+      document.body.style.cursor = 'grabbing';
+      startAutoScroll();
+    } else if (dragPreview) {
+      dragPreview = { ...dragPreview, top: e.clientY - pendingDrag.offsetY };
+    }
+    e.preventDefault();
+    updateDropTarget(e.clientY);
+  }
+
+  function onWindowPointerUp(e: PointerEvent) {
+    if (e.pointerId !== activePointerId) return;
     if (dragFrom !== null) {
-      let targetIndex: number;
-      if (at === index) {
-        targetIndex = index + 1;
-      } else {
-        const pos = dragOverPos ?? 'before';
-        if (dragFrom < at) {
-          targetIndex = pos === 'before' ? at - 1 : at;
+      suppressClickUntil = performance.now() + 250;
+      if (dragOverIndex !== null && dragOverPos !== null) {
+        let targetIndex: number;
+        if (dragOverIndex === index) {
+          targetIndex = index + 1;
+        } else if (dragFrom < dragOverIndex) {
+          targetIndex = dragOverPos === 'before' ? dragOverIndex - 1 : dragOverIndex;
         } else {
-          targetIndex = pos === 'before' ? at : at + 1;
+          targetIndex = dragOverPos === 'before' ? dragOverIndex : dragOverIndex + 1;
+        }
+        if (targetIndex > index && targetIndex < queue.length && targetIndex !== dragFrom) {
+          usePlayer.getState().move(dragFrom, targetIndex);
         }
       }
-      if (targetIndex > index && targetIndex < queue.length && targetIndex !== dragFrom) {
-        usePlayer.getState().move(dragFrom, targetIndex);
-      }
     }
-    handleDragEnd();
+    stopPointerDrag();
   }
+
+  function onWindowPointerCancel(e: PointerEvent) {
+    if (e.pointerId !== activePointerId) return;
+    stopPointerDrag();
+  }
+
+  function handleRowPointerDown(
+    e: PointerEvent,
+    at: number,
+    entry: QueueEntry,
+    fromHandle = false,
+  ) {
+    if (e.button !== 0 || !e.isPrimary || activePointerId !== null) return;
+    if (!fromHandle && (e.target as Element | null)?.closest('[data-queue-no-drag]')) return;
+    const targetEl = e.currentTarget as HTMLElement;
+    const rowEl = (targetEl.closest('.queue-row') as HTMLElement | null) ?? targetEl;
+    const rect = rowEl.getBoundingClientRect();
+    pendingDrag = {
+      at,
+      entry,
+      startX: e.clientX,
+      startY: e.clientY,
+      offsetY: e.clientY - rect.top,
+      width: rect.width,
+      height: rect.height,
+      left: rect.left,
+      threshold: fromHandle ? 3 : 6,
+    };
+    activePointerId = e.pointerId;
+    lastClientY = e.clientY;
+    window.addEventListener('pointermove', onWindowPointerMove);
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerCancel);
+  }
+
+  onDestroy(stopPointerDrag);
 
   function handleContextMenu(event: MouseEvent) {
     openRowTrackMenu(event);
@@ -253,11 +386,6 @@
 {#if desktop}
   <div class="desktop-queue-header">
     <h3 class="flex-1 type-title-2-emphasized">Queue</h3>
-    {#if canClear}
-      <button class="mr-0 type-title-3 text-key" onclick={() => usePlayer.getState().clearUpNext()}>
-        Clear
-      </button>
-    {/if}
   </div>
 {/if}
 
@@ -284,7 +412,8 @@
     {@const canRemove = item.section === 'history' || item.section === 'up-next'}
     <div
       role="listitem"
-      class={`queue-row group/row relative grid w-full h-[55px] grid-cols-[40px_minmax(0,1fr)_48px] items-center gap-x-3 rounded-row px-2.5 hover:bg-quinary${isDraggable ? ' cursor-grab active:cursor-grabbing' : ''}`}
+      data-queue-drop-index={isDropTarget ? at : undefined}
+      class={`queue-row group/row relative grid w-full h-[55px] grid-cols-[40px_minmax(0,1fr)_48px_20px] items-center gap-x-2.5 rounded-row px-2.5 hover:bg-quinary${isDraggable ? ' cursor-grab select-none active:cursor-grabbing' : ''}`}
       class:is-dragging={isDraggable && dragFrom === at}
       class:is-over-top={isDraggable &&
         dragOverIndex === at &&
@@ -296,24 +425,18 @@
         dragOverPos === 'after' &&
         dragFrom !== null &&
         dragFrom !== at}
-      draggable={isDraggable ? 'true' : undefined}
-      ondragstart={isDraggable ? (e) => handleDragStart(e, at) : undefined}
-      ondragover={isDropTarget ? (e) => handleDragOver(e, at) : undefined}
-      ondragleave={isDropTarget ? (e) => handleDragLeave(e, at) : undefined}
-      ondrop={isDropTarget
-        ? (e) => {
-            e.preventDefault();
-            handleDrop(at);
-          }
-        : undefined}
-      ondragend={isDraggable ? handleDragEnd : undefined}
-      ondblclick={() => usePlayer.getState().jumpTo(at)}
+      onpointerdown={isDraggable ? (e) => handleRowPointerDown(e, at, entry, false) : undefined}
+      ondblclick={() => {
+        if (performance.now() < suppressClickUntil) return;
+        usePlayer.getState().jumpTo(at);
+      }}
       oncontextmenu={handleContextMenu}
     >
       <div class="relative size-10">
         <Artwork url={entry.track.thumbnail} title={entry.track.title} size={40} maxPixels={120} />
         {#if canRemove}
           <button
+            data-queue-no-drag
             class="absolute -top-1.5 -left-1.5 hidden size-[22px] place-items-center rounded-full bg-thick-material text-primary shadow-[0_1px_3px_#0004] [backdrop-filter:blur(10px)] group-hover/row:grid"
             aria-label={`Remove ${entry.track.title}`}
             title={`Remove ${entry.track.title}`}
@@ -328,7 +451,10 @@
       </div>
       <button
         class="flex min-w-0 flex-col text-start"
-        onclick={() => usePlayer.getState().jumpTo(at)}
+        onclick={() => {
+          if (performance.now() < suppressClickUntil) return;
+          usePlayer.getState().jumpTo(at);
+        }}
         aria-label={`Play ${entry.track.title}`}
       >
         <span class="truncate type-body text-primary">{entry.track.title}</span>
@@ -336,7 +462,7 @@
           {entry.track.artists.map((a) => a.name).join(', ')}
         </span>
       </button>
-      <div class="relative grid h-full items-center justify-items-end pe-0.5">
+      <div data-queue-no-drag class="relative grid h-full items-center justify-items-end pe-0.5">
         <span
           class="type-body tabular-nums text-secondary text-right group-focus-within/row:invisible group-hover/row:invisible group-has-[[data-open]]/row:invisible"
         >
@@ -348,6 +474,23 @@
           class="absolute inset-y-0 right-0 my-auto hidden size-7 place-items-center rounded-full text-key group-focus-within/row:grid group-hover/row:grid hover:bg-quinary data-open:grid"
         />
       </div>
+      {#if isDraggable}
+        <span
+          data-queue-drag-handle
+          class="grid size-5 cursor-grab touch-none place-items-center text-secondary/70 hover:text-primary active:cursor-grabbing"
+          aria-hidden="true"
+          onpointerdown={(e) => {
+            e.stopPropagation();
+            handleRowPointerDown(e, at, entry, true);
+          }}
+        >
+          <svg width="14" height="10" viewBox="0 0 14 10" fill="none">
+            <path d="M1 3H13M1 7H13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </span>
+      {:else}
+        <span aria-hidden="true"></span>
+      {/if}
     </div>
   {/if}
 {/snippet}
@@ -366,6 +509,7 @@
 {:else}
   <div
     bind:this={scrollEl}
+    data-player-drag-ignore
     class={`min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-width:thin] ${desktop ? 'px-2.5 pb-5' : 'px-2 pb-[120px]'}`}
     use:scrollFade={{ enabled: true, fadeHeight: 28 }}
   >
@@ -390,11 +534,46 @@
   </div>
 {/if}
 
+{#if dragPreview}
+  <div
+    class="queue-row queue-row-floating pointer-events-none fixed z-[10005] grid items-center gap-x-2.5 rounded-row px-2.5"
+    style:left={`${dragPreview.left}px`}
+    style:top={`${dragPreview.top}px`}
+    style:width={`${dragPreview.width}px`}
+    style:height={`${dragPreview.height}px`}
+    aria-hidden="true"
+  >
+    <div class="relative size-10">
+      <Artwork url={dragPreview.entry.track.thumbnail} title="" size={40} maxPixels={120} />
+    </div>
+    <div class="flex min-w-0 flex-col text-start">
+      <span class="truncate type-body text-primary">{dragPreview.entry.track.title}</span>
+      <span class="truncate type-body text-secondary">
+        {dragPreview.entry.track.artists.map((a) => a.name).join(', ')}
+      </span>
+    </div>
+    <span class="type-body tabular-nums text-secondary text-right pe-0.5">
+      {formatDuration(dragPreview.entry.track.durationSec)}
+    </span>
+    <span class="grid size-5 place-items-center text-secondary/70">
+      <svg width="14" height="10" viewBox="0 0 14 10" fill="none">
+        <path d="M1 3H13M1 7H13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+      </svg>
+    </span>
+  </div>
+{/if}
+
 <style>
   .queue-row {
     display: grid !important;
     width: 100%;
-    grid-template-columns: 40px minmax(0, 1fr) 48px;
+    grid-template-columns: 40px minmax(0, 1fr) 48px 20px;
+  }
+  .queue-row-floating {
+    background: rgba(38, 38, 40, 0.9);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
   }
   .queue-row.is-over-top::before {
     content: '';

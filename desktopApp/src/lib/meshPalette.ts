@@ -74,3 +74,62 @@ export function meshPalette(url: string): Promise<Rgb[]> {
   });
   return request;
 }
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+  else if (max === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return [h / 6, s, l];
+}
+
+function hslToRgb(h: number, s: number, l: number): Rgb {
+  if (s === 0) {
+    const v = Math.round(l * 255);
+    return [v, v, v];
+  }
+  const hue2rgb = (p: number, q: number, t: number) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [
+    Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
+    Math.round(hue2rgb(p, q, h) * 255),
+    Math.round(hue2rgb(p, q, h - 1 / 3) * 255),
+  ];
+}
+
+/** Pale artwork-derived tint matching mobile's ArtworkPalette.playerTint. */
+export async function playerTint(url: string): Promise<string> {
+  const cells = await meshPalette(url);
+  let wr = 0;
+  let wg = 0;
+  let wb = 0;
+  let total = 0;
+  for (const [r, g, b] of cells) {
+    const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+    if (chroma < 0.08) continue;
+    wr += r * chroma;
+    wg += g * chroma;
+    wb += b * chroma;
+    total += chroma;
+  }
+  if (total <= 0) return '#ffffff';
+  const [h, s] = rgbToHsl(wr / total / 255, wg / total / 255, wb / total / 255);
+  const clampedS = Math.max(0.18, Math.min(0.4, s));
+  const [rr, gg, bb] = hslToRgb(h, clampedS, 0.88);
+  return `rgb(${rr} ${gg} ${bb})`;
+}

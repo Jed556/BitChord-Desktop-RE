@@ -5,7 +5,7 @@
     size = 24,
     active = false,
   }: {
-    name: 'lyrics' | 'queue' | 'shuffle' | 'repeat' | 'autoplay' | 'person';
+    name: 'lyrics' | 'queue' | 'shuffle' | 'repeat' | 'autoplay' | 'person' | 'music-note';
     size?: number;
     active?: boolean;
   } = $props();
@@ -49,7 +49,8 @@
           </g>
         </mask>
       </defs>
-      <rect width="35" height="35" fill="currentColor" opacity="0.62" mask={`url(#${maskId})`} />
+      <rect class="desktop-action-tile-base" width="35" height="35" mask={`url(#${maskId})`} />
+      <rect class="desktop-action-tile-dodge" width="35" height="35" mask={`url(#${maskId})`} />
     {:else}
       {@render paneGlyph('currentColor')}
     {/if}
@@ -72,6 +73,18 @@
   {:else if name === 'autoplay'}
     <path
       d="M12 12C10.1 9.1 8.7 8 7.1 8A4 4 0 0 0 7.1 16C8.7 16 10.1 14.9 12 12C13.9 9.1 15.3 8 16.9 8A4 4 0 0 1 16.9 16C15.3 16 13.9 14.9 12 12"
+      stroke="currentColor"
+      stroke-width="2.2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+  {:else if name === 'music-note'}
+    <path
+      d="M4.2 17.7a2.9 2.5 0 1 1 5.8 0a2.9 2.5 0 1 1 -5.8 0ZM14.2 15.9a2.9 2.5 0 1 1 5.8 0a2.9 2.5 0 1 1 -5.8 0Z"
+      fill="currentColor"
+    />
+    <path
+      d="M10 17.7V6.7L20 4.9V15.9"
       stroke="currentColor"
       stroke-width="2.2"
       stroke-linecap="round"

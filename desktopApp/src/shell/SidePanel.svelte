@@ -20,7 +20,6 @@
   const preferences = readableStore(useDesktopPreferences);
   const reduced = $derived($preferences.values.reduceAnimation);
 
-  const canClear = $derived($player.queue.length > 1 && $player.index < $player.queue.length - 1);
   const autoplay = $derived($player.autoplay);
   const crossfadeSec = $derived($player.crossfadeSec);
   const automix = $derived($player.automix);
@@ -52,14 +51,6 @@
       </h2>
       <div class="flex shrink-0 items-center gap-1">
         {#if activePanel === 'up-next'}
-          {#if canClear}
-            <button
-              class="px-1.5 type-callout font-medium text-key hover:opacity-80 transition-opacity"
-              onclick={() => usePlayer.getState().clearUpNext()}
-            >
-              Clear
-            </button>
-          {/if}
           <button
             class="grid size-7 place-items-center rounded-full text-secondary hover:bg-quinary aria-pressed:text-key transition-colors"
             aria-label="AutoPlay"

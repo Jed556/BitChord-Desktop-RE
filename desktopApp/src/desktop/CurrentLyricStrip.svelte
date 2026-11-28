@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { ChevronRight } from 'lucide-svelte';
-  import Music from 'lucide-svelte/icons/music';
+  import PlayerActionIcon from '@/components/icons/PlayerActionIcon.svelte';
   import { lyricPreview } from './playerLabels';
   import { useLyrics } from '@/lyrics/useLyrics';
   import { getAudio, getPlayhead, usePlayer } from '@/state/player';
@@ -433,7 +433,9 @@
     title="Open lyrics"
   >
     {#if activeSlot.kind === 'instrumental' || activeSlot.kind === 'unsynced'}
-      <Music size={14} class="desktop-current-lyric-icon" strokeWidth={1.8} aria-hidden="true" />
+      <span class="desktop-current-lyric-icon" aria-hidden="true">
+        <PlayerActionIcon name="music-note" size={16} />
+      </span>
     {/if}
 
     <div

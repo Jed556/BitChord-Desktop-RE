@@ -40,6 +40,7 @@
   import { readableStore } from '@/lib/reactivity.svelte';
   import { useReducedMotion } from '@/data/spotify/canvas';
   import { useSpotifyCanvas } from '@/data/canvas/useCanvas';
+  import { playerTint } from '@/lib/meshPalette';
   import { route, navigate } from '@/routes';
   import { tooltipManager } from '@/tooltip/tooltipManager';
   import {
@@ -189,6 +190,28 @@
   let readyCanvasUrl = $state<string | null>(null);
   const spotifyCanvasReady = $derived(
     Boolean(activeSpotifyCanvas && readyCanvasUrl === activeSpotifyCanvas.url),
+  );
+  let artworkTint = $state('#ffffff');
+  $effect(() => {
+    const url = artworkUrl;
+    if (!url) {
+      artworkTint = '#ffffff';
+      return;
+    }
+    let cancelled = false;
+    void playerTint(url)
+      .then((tint) => {
+        if (!cancelled) artworkTint = tint;
+      })
+      .catch(() => {
+        if (!cancelled) artworkTint = '#ffffff';
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+  const effectiveTint = $derived(
+    spotifyCanvasReady || p.disableBlendEffects ? '#ffffff' : artworkTint,
   );
 
   const lastTransition = $derived($playerStore.lastTransition);
@@ -437,6 +460,7 @@
   <div
     bind:this={playerModalEl}
     class="desktop-now-playing fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden text-primary"
+    style:--player-tint={effectiveTint}
     data-full-screen
     data-tooltip-disabled={isClosing ? 'true' : undefined}
     role="dialog"

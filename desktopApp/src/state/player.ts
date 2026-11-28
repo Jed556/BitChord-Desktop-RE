@@ -919,8 +919,16 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     if (from <= index || to <= index || from >= queue.length || to >= queue.length || from === to)
       return;
     const next = [...queue];
-    const [entry] = next.splice(from, 1);
-    next.splice(to, 0, entry!);
+    const [raw] = next.splice(from, 1);
+    if (!raw) return;
+    let entry = raw;
+    next.splice(to, 0, entry);
+    if (entry.tier === 'autoplay') {
+      if (next.slice(to + 1).some((e) => e.tier !== 'autoplay')) entry = { ...entry, tier: 'user' };
+    } else if (next.slice(index + 1, to).some((e) => e.tier === 'autoplay')) {
+      entry = { ...entry, tier: 'autoplay' };
+    }
+    next[to] = entry;
     set({ queue: next });
     intent();
   },

@@ -318,6 +318,7 @@
   --systemPrimary: #fff;
   --systemSecondary: #fff;
   --systemTertiary: #fff;
+  --player-tint: #fff;
   color: #fff;
 }
 :root[data-disable-blend-effects='true'] [role='menu']:has([data-current-player-menu]) {
@@ -326,9 +327,34 @@
 }
 :root[data-disable-blend-effects='true']
   :is([data-full-screen], [data-current-player-menu])
-  :is(svg, button, [class*='text-']) {
+  :is(
+    svg,
+    button,
+    [class*='text-'],
+    .desktop-action-capsule,
+    .desktop-expanded-scrubber-track,
+    .desktop-expanded-volume input,
+    .desktop-scrubber-times,
+    .desktop-playing-from,
+    .desktop-now-artist,
+    .desktop-current-lyric,
+    .desktop-current-lyric-icon,
+    .desktop-current-lyric-chevron,
+    .desktop-output-caption,
+    .desktop-round-action
+  ) {
   mix-blend-mode: normal !important;
   color: #fff;
+}
+:root[data-disable-blend-effects='true']
+  :is([data-full-screen], [data-current-player-menu])
+  .desktop-action-tile-base {
+  fill: rgba(255, 255, 255, 0.78);
+}
+:root[data-disable-blend-effects='true']
+  :is([data-full-screen], [data-current-player-menu])
+  .desktop-action-tile-dodge {
+  display: none;
 }
 .detail-full-bleed {
   position: relative;
@@ -649,6 +675,8 @@ body[data-artwork-docking] [data-player-artwork] {
   font-size: 11px;
   line-height: 16px;
   font-weight: 650;
+  color: var(--player-tint, #fff);
+  mix-blend-mode: plus-lighter;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -789,7 +817,8 @@ body[data-artwork-docking] [data-player-artwork] {
 }
 .desktop-now-artist {
   margin-top: 2px;
-  color: var(--systemSecondary);
+  color: color-mix(in srgb, var(--player-tint, #fff) 65%, transparent);
+  mix-blend-mode: plus-lighter;
   font-size: 15px;
   line-height: 21px;
 }
@@ -801,13 +830,14 @@ body[data-artwork-docking] [data-player-artwork] {
   place-items: center;
   border: 0;
   border-radius: 50%;
-  color: var(--systemPrimary);
-  background: #ffffff2e;
+  color: var(--player-tint, #fff);
+  background: color-mix(in srgb, var(--player-tint, #fff) 18%, transparent);
+  mix-blend-mode: plus-lighter;
   cursor: pointer;
 }
 .desktop-round-action:hover,
 .desktop-round-action[aria-pressed='true'] {
-  background: #ffffff57;
+  background: color-mix(in srgb, var(--player-tint, #fff) 34%, transparent);
 }
 .desktop-current-lyric {
   display: inline-flex;
@@ -833,16 +863,23 @@ body[data-artwork-docking] [data-player-artwork] {
 .desktop-current-lyric[data-state='instrumental'],
 .desktop-current-lyric[data-state='missing'],
 .desktop-current-lyric[data-state='loading'] {
-  color: var(--systemSecondary);
+  color: color-mix(in srgb, var(--player-tint, #fff) 65%, transparent);
+  mix-blend-mode: plus-lighter;
 }
 .desktop-current-lyric-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   margin-right: 6px;
-  opacity: 0.65;
-  color: inherit;
+  opacity: 0.9;
+  color: color-mix(in srgb, var(--player-tint, #fff) 75%, transparent);
+  mix-blend-mode: plus-lighter;
   flex: none;
 }
 .desktop-current-lyric[data-state='unsynced'] .desktop-current-lyric-icon {
   opacity: 1;
+  color: #fff;
+  mix-blend-mode: normal;
 }
 .desktop-lyric-viewport {
   position: relative;
@@ -872,7 +909,7 @@ body[data-artwork-docking] [data-player-artwork] {
   display: inline-block;
   vertical-align: baseline;
   color: transparent;
-  background-color: var(--systemSecondary);
+  background-color: color-mix(in srgb, var(--player-tint, #fff) 65%, transparent);
   background-clip: text;
   -webkit-background-clip: text;
 }
@@ -908,8 +945,9 @@ body[data-artwork-docking] [data-player-artwork] {
   line-height: 0;
   margin-left: 6px;
   flex: none;
-  color: var(--systemSecondary);
-  opacity: 0.6;
+  color: color-mix(in srgb, var(--player-tint, #fff) 65%, transparent);
+  mix-blend-mode: plus-lighter;
+  opacity: 0.75;
   transition: opacity 150ms ease;
 }
 .desktop-current-lyric-chevron > svg {
@@ -917,7 +955,7 @@ body[data-artwork-docking] [data-player-artwork] {
 }
 .desktop-current-lyric:hover .desktop-current-lyric-chevron {
   opacity: 1;
-  color: var(--systemPrimary);
+  color: var(--player-tint, #fff);
 }
 .desktop-lyric-item {
   display: inline;
@@ -927,7 +965,7 @@ body[data-artwork-docking] [data-player-artwork] {
   vertical-align: baseline;
   white-space: pre-wrap;
   color: transparent;
-  background-color: var(--systemSecondary, rgba(255, 255, 255, 0.55));
+  background-color: color-mix(in srgb, var(--player-tint, #fff) 55%, transparent);
   background-clip: text;
   -webkit-background-clip: text;
   background-repeat: no-repeat;
@@ -1131,6 +1169,21 @@ span.desktop-quality-label.is-pulsing:hover {
 .desktop-current-lyric > svg {
   flex: none;
 }
+.desktop-expanded-scrubber-track {
+  background: color-mix(in srgb, var(--player-tint, #fff) 24%, transparent);
+  mix-blend-mode: plus-lighter;
+}
+.desktop-expanded-scrubber-fill {
+  background: rgba(255, 255, 255, 0.78);
+}
+.group\/hit:hover .desktop-expanded-scrubber-fill,
+[data-dragging] .desktop-expanded-scrubber-fill {
+  background: rgba(255, 255, 255, 0.96);
+}
+.desktop-scrubber-times {
+  color: color-mix(in srgb, var(--player-tint, #fff) 58%, transparent);
+  mix-blend-mode: plus-lighter;
+}
 .desktop-expanded-transport {
   display: flex;
   align-items: center;
@@ -1163,7 +1216,8 @@ span.desktop-quality-label.is-pulsing:hover {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--systemSecondary);
+  color: color-mix(in srgb, var(--player-tint, #fff) 55%, transparent);
+  mix-blend-mode: plus-lighter;
   cursor: pointer;
 }
 .desktop-expanded-volume input {
@@ -1174,6 +1228,7 @@ span.desktop-quality-label.is-pulsing:hover {
   height: 22px;
   appearance: none;
   background: transparent;
+  mix-blend-mode: plus-lighter;
   cursor: pointer;
 }
 .desktop-expanded-volume input::-webkit-slider-runnable-track {
@@ -1181,8 +1236,8 @@ span.desktop-quality-label.is-pulsing:hover {
   border-radius: 4px;
   background: linear-gradient(
     to right,
-    var(--systemPrimary) var(--fill),
-    var(--systemQuaternary) var(--fill)
+    rgba(255, 255, 255, 0.85) var(--fill),
+    color-mix(in srgb, var(--player-tint, #fff) 24%, transparent) var(--fill)
   );
 }
 .desktop-expanded-volume input::-moz-range-track {
@@ -1190,8 +1245,8 @@ span.desktop-quality-label.is-pulsing:hover {
   border-radius: 4px;
   background: linear-gradient(
     to right,
-    var(--systemPrimary) var(--fill),
-    var(--systemQuaternary) var(--fill)
+    rgba(255, 255, 255, 0.85) var(--fill),
+    color-mix(in srgb, var(--player-tint, #fff) 24%, transparent) var(--fill)
   );
 }
 .desktop-expanded-volume input::-webkit-slider-thumb {
@@ -1239,8 +1294,9 @@ span.desktop-quality-label.is-pulsing:hover {
   padding: 0;
   border: 0;
   border-radius: 7px;
-  color: color-mix(in srgb, var(--systemPrimary) 75%, transparent);
+  color: color-mix(in srgb, var(--player-tint, #fff) 75%, transparent);
   background: transparent;
+  mix-blend-mode: plus-lighter;
   cursor: pointer;
   transition:
     color 180ms,
@@ -1268,11 +1324,19 @@ span.desktop-quality-label.is-pulsing:hover {
   right: 0;
 }
 .desktop-player-action:hover::before {
-  background: color-mix(in srgb, var(--systemPrimary) 8%, transparent);
+  background: color-mix(in srgb, var(--player-tint, #fff) 12%, transparent);
 }
 .desktop-player-action[aria-pressed='true'] {
-  color: var(--systemPrimary);
+  color: var(--player-tint, #fff);
   background: transparent;
+  mix-blend-mode: normal;
+}
+.desktop-action-tile-base {
+  fill: color-mix(in srgb, var(--player-tint, #fff) 18%, transparent);
+}
+.desktop-action-tile-dodge {
+  fill: color-mix(in srgb, var(--player-tint, #fff) 54%, #000);
+  mix-blend-mode: color-dodge;
 }
 .desktop-action-capsule {
   position: absolute;
@@ -1282,7 +1346,9 @@ span.desktop-quality-label.is-pulsing:hover {
   width: 129px;
   height: 44px;
   border-radius: 1000px;
-  background: color-mix(in srgb, var(--systemPrimary) 12%, transparent);
+  background: color-mix(in srgb, var(--player-tint, #fff) 14%, transparent);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--player-tint, #fff) 16%, transparent);
+  mix-blend-mode: plus-lighter;
   overflow: hidden;
   transition: width 240ms cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -1323,7 +1389,7 @@ span.desktop-quality-label.is-pulsing:hover {
   height: 44px;
   padding: 0;
   border: 0;
-  color: color-mix(in srgb, var(--systemPrimary) 75%, transparent);
+  color: color-mix(in srgb, var(--player-tint, #fff) 72%, transparent);
   background: transparent;
   cursor: pointer;
   transition:
@@ -1335,14 +1401,14 @@ span.desktop-quality-label.is-pulsing:hover {
   opacity: 0.45;
 }
 .desktop-capsule-content > button + button {
-  border-left: 1px solid color-mix(in srgb, var(--systemPrimary) 20%, transparent);
+  border-left: 1px solid color-mix(in srgb, var(--player-tint, #fff) 16%, transparent);
 }
 .desktop-capsule-content > button:hover:enabled {
-  background: color-mix(in srgb, var(--systemPrimary) 8%, transparent);
+  background: color-mix(in srgb, var(--player-tint, #fff) 10%, transparent);
 }
 .desktop-capsule-content > button[aria-pressed='true'] {
-  color: var(--systemPrimary);
-  background: color-mix(in srgb, var(--systemPrimary) 14%, transparent);
+  color: var(--player-tint, #fff);
+  background: color-mix(in srgb, var(--player-tint, #fff) 20%, transparent);
 }
 .desktop-player-actions button:focus-visible {
   outline: 2px solid var(--systemPrimary);
@@ -1393,7 +1459,8 @@ span.desktop-quality-label.is-pulsing:hover {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--systemSecondary);
+  color: color-mix(in srgb, var(--player-tint, #fff) 55%, transparent);
+  mix-blend-mode: plus-lighter;
   font: 600 11px/16px var(--font-family);
   white-space: nowrap;
   overflow: hidden;

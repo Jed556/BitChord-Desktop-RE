@@ -32,9 +32,9 @@
   const repeat = $derived($playerStore.repeat);
 
   const transportBtn =
-    'grid place-items-center rounded-full transition-[background-color,color,scale] duration-100 ease-in enabled:active:scale-90 disabled:opacity-40';
+    'grid place-items-center rounded-full transition-[background-color,color,scale] duration-100 ease-in enabled:active:scale-90 disabled:opacity-30';
   const toggleBtn = `${transportBtn} size-9 text-tertiary enabled:hover:bg-quinary aria-pressed:text-primary`;
-  const transportColor = 'text-white/70 enabled:hover:text-white enabled:focus-visible:text-white';
+  const transportColor = 'text-white/95 enabled:hover:text-white enabled:focus-visible:text-white';
   const skipBtn = `${transportBtn} size-12 ${transportColor}`;
 </script>
 
@@ -46,18 +46,18 @@
     {...scrubber.handlers}
   >
     <div
-      class="relative flex-1 overflow-hidden rounded-full bg-quaternary transition-[height] duration-150"
-      style="height: {scrubber.active ? 8 : 6}px;"
+      class="desktop-expanded-scrubber-track relative flex-1 overflow-hidden rounded-full transition-[height] duration-150"
+      style="height: {scrubber.active ? 11 : 7}px;"
       aria-hidden="true"
     >
       <MixWindowHighlight />
       <div
         bind:this={scrubber.bar.current}
-        class="absolute inset-y-0 left-0 w-full origin-left bg-secondary [transform:scaleX(var(--progress))] transition-[background-color] duration-120 ease-in [--progress:0] group-hover/hit:bg-primary group-data-dragging/scrub:bg-primary"
+        class="desktop-expanded-scrubber-fill absolute inset-y-0 left-0 w-full origin-left [transform:scaleX(var(--progress))] transition-[background-color] duration-120 ease-in [--progress:0]"
       ></div>
     </div>
   </div>
-  <div class="relative mt-0.5 flex justify-between type-[500_11px/14px] tabular-nums text-tertiary">
+  <div class="desktop-scrubber-times relative mt-0.5 flex justify-between type-[500_11px/14px] tabular-nums">
     <span bind:this={scrubber.elapsed.current}></span>
     {#if quality}
       <span bind:this={scrubber.qualityLabel.current} class="desktop-stream-quality">
