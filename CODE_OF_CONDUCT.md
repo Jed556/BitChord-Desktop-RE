@@ -1,26 +1,30 @@
-# Code of Conduct
+# BitChord Desktop RE Code of Conduct
 
-## Expected Behavior
-Contributors and maintainers participating in BitChord discussions, issues, and pull requests are expected to:
-- Communicate constructively and professionally.
-- Treat fellow contributors, maintainers, and users with respect.
-- Focus on technical merits and what is best for the project.
-- Gracefully accept constructive criticism.
+## Scope
 
-## Unacceptable Behavior
-The following behaviors are unacceptable within the project:
-- Harassment, derogatory comments, or personal attacks.
-- Trolling, insulting, or disruptive behavior.
-- Publishing private information without explicit permission.
-- Unwelcome sexual attention, advances, or inappropriate language.
+This code applies to participation in the BitChord Desktop RE repository, including issues, pull requests, code reviews, and project spaces maintained by this repository.
+
+## Expected behavior
+
+- Communicate respectfully and constructively.
+- Focus on technical merits and the needs of the project.
+- Accept good-faith feedback and differing viewpoints professionally.
+- Give credit for others' work and respect their privacy.
+
+## Unacceptable behavior
+
+- Harassment, discrimination, personal attacks, or threats.
+- Trolling, insults, or repeated disruptive conduct.
+- Publishing someone's private information without their permission.
+- Unwelcome sexual attention or inappropriate language.
+- Deliberately derailing project discussions or targeting contributors.
 
 ## Reporting
-If you experience or witness unacceptable behavior, report it privately to the project maintainer:
-- Email: `kushagrasinghx@gmail.com`
 
-Reports will be handled privately and with appropriate discretion.
+Report conduct concerns privately to the repository owner using the contact details on the [Jed556 GitHub profile](https://github.com/Jed556). Please do not post sensitive details in a public issue or pull request. For security vulnerabilities, use the private reporting instructions in [SECURITY.md](SECURITY.md).
+
+Reports will be handled discreetly and reviewed by the project maintainer.
 
 ## Enforcement
-The project maintainer reserves the right to:
-- Remove, edit, or reject comments, commits, code, issues, or pull requests that violate this code of conduct.
-- Temporarily or permanently restrict or block participation in project repositories for repeated or severe violations.
+
+The project maintainer may remove or edit comments, commits, issues, or pull requests that violate this code. Depending on the severity or repetition, participation in project spaces may be temporarily or permanently restricted.

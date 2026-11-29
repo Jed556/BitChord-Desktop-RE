@@ -2,48 +2,37 @@
 
 ## Supported versions
 
-BitChord ships often, so only the latest release gets security fixes. If you're on an older build, update from the [Releases](https://github.com/kushagrasinghx/BitChord/releases) page before reporting.
-
-| Version | Supported |
-|---|---|
-| Latest release | Yes |
-| Older releases | No |
-| Beta and dev builds | Best effort |
+Security fixes target the latest stable BitChord Desktop RE release. Beta and development builds are supported on a best-effort basis. Download the latest release from the [GitHub Releases page](https://github.com/Jed556/BitChord-Desktop-RE/releases).
 
 ## Reporting a vulnerability
 
-**Please don't open a public issue, discussion or pull request for a security problem.**
+**Please do not report security issues in public issues, discussions, or pull requests.**
 
-Report it privately through GitHub: go to the repository's **Security** tab and click **Report a vulnerability**. Only the maintainers can see the report.
+Use [GitHub's private vulnerability reporting form](https://github.com/Jed556/BitChord-Desktop-RE/security/advisories/new). If the form is unavailable, contact the repository owner using the contact details on the [Jed556 GitHub profile](https://github.com/Jed556). Please include:
 
-Please include:
+- The affected Desktop RE version and operating system.
+- The affected component and the security impact.
+- Steps to reproduce or a proof of concept.
+- Relevant logs with account details, tokens, and other personal data removed.
 
-- what the problem is and what an attacker could do with it
-- the affected part (Android app, TV, Wear OS, web app, browser extension or Listen Together server) and version
-- steps to reproduce, or a proof of concept
-- anything you know about a fix
-
-BitChord is maintained by volunteers. We aim to acknowledge a report within 7 days and to tell you whether we accept it within 14. Accepted issues are fixed in the next release where possible, and we'll agree a disclosure date with you. We credit reporters in the release notes unless you'd rather stay anonymous.
+We will review reports and coordinate a fix and disclosure timeline with the reporter.
 
 ## Scope
 
 In scope:
 
-- The BitChord apps in this repository: Android (phone, TV, Wear OS), the web app and the browser extension
-- The Listen Together server in `backend/`
-- How BitChord stores and sends account data: Discord, Google and Drive sign-ins, SMB credentials, backups and party codes
-- The build and release pipeline in `.github/workflows`
-- Official release artifacts published on this repository's Releases page
+- Official BitChord Desktop RE applications and release artifacts published by this repository.
+- Desktop sign-in and session handling, local library and download storage, auto-updates, and Tauri/Rust integrations.
+- Desktop build, packaging, and release workflows in this repository.
 
 Out of scope:
 
-- Vulnerabilities in third-party services BitChord talks to (YouTube, Deezer, Discord, Google and others). Report those to the service.
-- Builds from forks, mirrors or app stores this project doesn't publish
-- Attacks that need a rooted or jailbroken device, or physical access to an unlocked one
-- Self-hosted copies of the Listen Together server that were changed or misconfigured
-- Outdated dependencies without a working exploit against BitChord
-- Denial of service by flooding the public server with traffic
+- The upstream [BitChord project](https://github.com/kushagrasinghx/BitChord), its services, and builds it publishes.
+- Vulnerabilities in third-party services or platforms that BitChord Desktop RE connects to; report those to the relevant provider.
+- Builds distributed by forks, mirrors, or other parties.
+- Issues requiring physical access to an unlocked device or a compromised operating system.
+- Denial-of-service reports against third-party services.
 
-## Safe harbor
+## Safe testing
 
-We won't pursue or support legal action against anyone who researches in good faith under this policy: stay within scope, don't access or change other users' data, don't degrade the public Listen Together server, and give us reasonable time to fix the problem before you disclose it.
+Test only systems and data you own or have permission to use. Do not access or modify other users' data, disrupt services, or publicly disclose a report before giving maintainers reasonable time to respond.

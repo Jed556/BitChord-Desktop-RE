@@ -1,75 +1,71 @@
-# Contributing to BitChord
+# Contributing to BitChord Desktop RE
 
-Thank you for contributing to BitChord. Follow these guidelines to ensure an efficient development and review process.
+Thanks for helping improve BitChord Desktop RE, a cross-platform desktop client based on [BitChord](https://github.com/kushagrasinghx/BitChord). These guidelines describe work for this desktop fork.
 
-## Proposing Contributions
-- Substantial features, refactors, or UI redesigns should normally be discussed before implementation. Open an issue on GitHub to outline your proposal.
-- Straightforward bug fixes, documentation improvements, or minor corrections can be submitted directly as a Pull Request.
+## Proposing a change
 
-## Branch and Pull Request Workflow
-Always check the repository for the current active version or development branch before starting work.
+Discuss substantial features, architecture changes, or broad UI redesigns in an issue before implementation. Small bug fixes and documentation updates can go directly to a pull request.
 
-New work should normally be based on the latest active version or development branch rather than `main`, unless maintainers explicitly instruct otherwise. For example, during the `v1.6.x` release cycle, contributions branch from `v1.6.1`. As new release cycles begin, the target branch will advance accordingly.
+## Branch and pull request workflow
 
-When contributing:
-- Fork the repository and create a descriptive branch (e.g., `fix/streaming-buffer`, `docs/translation-guide`).
-- Keep pull requests focused on a single change or bug fix. Avoid mixing unrelated refactors, cosmetic tweaks, or mass reformatting with functional changes.
-- Keep your branch reasonably synchronized with the target base branch.
-- Provide a clear PR description explaining what was changed and why.
-- Include relevant testing and validation details with your PR.
-- Address review feedback promptly and keep discussions focused on technical merits.
+- Base Desktop RE changes on the `main` branch of [Jed556/BitChord-Desktop-RE](https://github.com/Jed556/BitChord-Desktop-RE).
+- Use a descriptive branch name, such as `fix/audio-output`, `feat/library-filter`, or `docs/setup-guide`.
+- Keep each pull request focused. Avoid bundling unrelated upstream syncs, refactors, or formatting changes.
+- Explain the problem and the change, and include relevant screenshots for UI updates.
+- State the operating system and commands used to validate the change. Call out behavior that was not verified on native hardware.
+- Never include API keys, access tokens, signing credentials, or personal user data.
+- Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## Development Setup
-The project requires the following tools:
-- **JDK**: Java Development Kit 17 (Eclipse Temurin 17 recommended).
-- **Android SDK**: `compileSdk = 36`, `targetSdk = 36`, `minSdk = 26`.
-- **C/C++ NDK & CMake**: CMake 3.22.1+ and Android NDK (for native audio DSP components configured under `app/src/main/cpp`).
-- **Listen Together Backend (Optional)**: Go 1.22+ if developing or testing the party server (`backend/`).
+## Development setup
 
-## Build and Test Commands
-Run Gradle commands from the repository root.
+From the repository root, install:
 
-Build:
-```bash
-./gradlew assembleDevDebug
+- Node.js 22 or later.
+- pnpm through Corepack (`corepack enable`).
+- Rust and Cargo through rustup.
+
+Platform requirements:
+
+- **Windows:** Visual Studio Build Tools with Desktop development with C++ and the Windows SDK.
+- **Linux:** WebKit2GTK and the native packages required by Tauri.
+- **macOS:** Xcode Command Line Tools and Python 3.
+
+## Build and validation commands
+
+Run these from the repository root:
+
+```sh
+pnpm --dir desktopApp install --frozen-lockfile
+pnpm dev
+pnpm dev:browser
+pnpm typecheck
+pnpm test
+pnpm test:release:scripts
+pnpm format:check
 ```
 
-Windows:
-```powershell
-.\gradlew.bat assembleDevDebug
-```
+`pnpm dev` launches the native Tauri app. `pnpm dev:browser` runs the frontend without native Tauri APIs. Choose checks that cover the files you changed and include their results in the pull request.
 
-Tests:
-```bash
-./gradlew testDevDebugUnitTest
-```
+## Commit messages and versioning
 
-Windows:
-```powershell
-.\gradlew.bat testDevDebugUnitTest
-```
+The automatic version bumper reads Conventional Commit subjects:
 
-Run a specific test:
-```bash
-./gradlew testDevDebugUnitTest --tests "com.music.bitchord.playback.audio.DirectAudioStreamingRegressionTest"
-```
+- `feat: ...` requests a minor version bump.
+- `fix: ...`, `perf: ...`, `refactor: ...`, and `ui: ...` request a patch bump.
+- Add `!` to a subject or a `BREAKING CHANGE:` footer for a major bump.
+- `docs: ...`, `chore: ...`, and `test: ...` do not request a release bump.
 
-## Code Quality
-- Follow idiomatic Kotlin and Jetpack Compose conventions.
-- Maintain the project's existing architecture and separation of concerns (UI, domain logic, playback services, and data repositories).
-- Write unit tests for new logic, fixes, and edge cases.
-- Contributors should run relevant tests, must not introduce new failures, and should document known pre-existing failures when applicable.
-- Keep diffs focused and minimal. Avoid unnecessary third-party dependencies.
+Use one clear change type per commit so the version workflow can classify it correctly.
 
-## Audio Changes and Telemetry
-For audio changes: application telemetry must not be presented as proof of physical hardware behavior unless that hardware behavior was actually verified.
+## Code quality
 
-Distinguish clearly between source metadata, decoder format, internal DSP format, AudioTrack output, AudioFlinger/HAL state, advertised device capability, and external physical endpoint behavior.
+- Follow the existing Svelte 5, TypeScript, Rust, and Tauri patterns in the area you change.
+- Keep the UI, state, native integration, and domain logic in their existing layers.
+- Add appropriate coverage for behavioral changes and avoid unnecessary dependencies.
+- Keep formatting consistent with the repository's Prettier and Rust conventions.
 
-## Review Process
-All pull requests require review and approval by repository maintainers before merging. Maintainers review changes for correctness, architecture fit, and maintainability.
+For audio changes, distinguish application telemetry and software-reported formats from behavior verified at the physical output device. Do not claim hardware behavior unless it was tested on that hardware.
 
-## Dependencies and Licensing
-BitChord is licensed under the **GNU General Public License v3.0 (GPLv3)**.
+## Licensing
 
-All contributed code and dependencies must be strictly compatible with GPLv3. Avoid introducing external dependencies unless strictly necessary; any new dependency must be evaluated for necessity, binary size, and license compliance.
+BitChord Desktop RE is licensed under the GNU General Public License v3.0 (GPLv3). Contributions and dependencies must be compatible with GPLv3. See [LICENSE](LICENSE).
