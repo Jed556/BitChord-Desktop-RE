@@ -10,6 +10,7 @@
   import { useUi } from '@/state/ui';
   import { useHasVideo } from '@/state/video';
   import { readableStore } from '@/lib/reactivity.svelte';
+  import Credits from './Credits.svelte';
   import Scrubber from './Scrubber.svelte';
 
   const preferences = readableStore(useDesktopPreferences);
@@ -109,9 +110,18 @@
           >{:else}<span class="min-w-0 max-w-full self-start truncate type-body-emphasized"
             >{nowPlaying.title}</span
           >{/if}
-        <span class="truncate type-callout-medium text-secondary"
-          >{$player.status === 'error' ? $player.error : nowPlaying.artist}</span
-        >
+        {#if $player.status === 'error'}
+          <span class="truncate type-callout-medium text-secondary">{$player.error}</span>
+        {:else}
+          <span class="truncate type-callout-medium text-secondary">
+            <Credits
+              videoId={nowPlaying.videoId}
+              line={nowPlaying.artist}
+              artists={track?.artists ?? []}
+              class="cursor-pointer hover:underline focus-visible:underline aria-busy:cursor-progress"
+            />
+          </span>
+        {/if}
       </div>
       <Scrubber />
     </div>

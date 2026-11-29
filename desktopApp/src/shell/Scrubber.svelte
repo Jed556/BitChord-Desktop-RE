@@ -47,7 +47,7 @@
   <div
     class="absolute inset-x-0 overflow-hidden rounded-full bg-quaternary transition-[height,bottom] duration-150"
     style:height={scrubber.active ? '4px' : '2px'}
-    style:bottom={scrubber.active ? '0' : '2px'}
+    style:bottom={scrubber.active ? '1px' : '2px'}
     aria-hidden="true"
   >
     <MixWindowHighlight />
