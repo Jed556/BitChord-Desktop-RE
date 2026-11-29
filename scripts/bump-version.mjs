@@ -158,6 +158,11 @@ export function versionEntries(sha, version) {
   return entries;
 }
 
+function hasDesktopVersionPackage(sha) {
+  return git('ls-tree', '-r', '--name-only', sha, '--', config.packageFile)
+    .split(/\r?\n/).includes(config.packageFile);
+}
+
 export async function bumpVersionFiles(nextVersion) {
   const version = releaseVersion(nextVersion);
   const files = [...VERSION_FILES];
@@ -188,10 +193,15 @@ export async function analyzeStep(options, before, after) {
   if (!baselineVersion) throw new Error('No valid app version found in the configured package.json');
   const currentVersion = getVersionAtCommit(afterSha);
   const branch = process.env.BRANCH_NAME || git('branch', '--show-current');
-  const commits = await collectCommitObjects(before, afterSha, options);
+  const discoveredCommits = await collectCommitObjects(before, afterSha, options);
+  // A fork sync can import source-project commits whose snapshots never had
+  // this desktop package. Those commits cannot be version-stamped here.
+  const commits = discoveredCommits.filter(commit => hasDesktopVersionPackage(commit.sha));
+  const skippedCommitCount = discoveredCommits.length - commits.length;
 
   console.log('🔍 [STEP] Analyzing Push & Commits for Version Bump');
   console.log(`Branch: ${branch}\nBaseline: ${baselineVersion} (${baseline || 'initial'})\nAfter SHA: ${afterSha}`);
+  if (skippedCommitCount) console.log(`Skipped ${skippedCommitCount} commit(s) without the desktop package.`);
   let version = baselineVersion;
   let bumped = false;
   const plan = commits.map((commit, index) => {
