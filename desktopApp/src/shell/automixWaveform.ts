@@ -6,9 +6,13 @@ export const BOX_START = (MIX_WIDTH * 0.24) / 1.48;
 export const BOX_END = MIX_WIDTH - BOX_START;
 
 /** Crop actual PCM peaks to the cue window. A missing decode stays empty. */
-export function waveformPaths(deck: AutomixOverviewDeck, centre: number): string[] {
+export function waveformPaths(
+  deck: AutomixOverviewDeck,
+  centre: number,
+  fallbackCue?: [number, number],
+): string[] {
   const wave = deck.waveform,
-    cue = deck.cue;
+    cue = deck.cue ?? fallbackCue ?? null;
   if (!wave || !cue || cue[1] <= cue[0] || wave.durationSec <= 0 || !wave.low.length) return [];
   const repeats = deck.repeats ?? 1;
   const span = (cue[1] - cue[0]) * repeats;

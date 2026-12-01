@@ -21,20 +21,40 @@
   import { useSpotifyPlaylists } from '@/data/spotify/queries';
   import { useI18n } from '@/desktop/i18n';
   import LogoMark from '@/components/icons/LogoMark.svelte';
+  import ListPin from '@/components/icons/ListPin.svelte';
   import MusicItemMenu from '@/components/music/MusicItemMenu.svelte';
   import {
     contextMenuPoint,
     spotifyPlaylistItem,
     type MusicMenuState,
   } from '@/components/music/trackMenuContext';
+  import { playlistPinKey, sortWithPinned, usePinnedPlaylists } from '@/state/pinnedPlaylists';
   import type { MusicItem } from '@/data/music/types';
   import AccountButton from './AccountButton.svelte';
   const ui = readableStore(useUi),
-    theme = readableStore(useTheme);
+    theme = readableStore(useTheme),
+    pinnedPlaylists = readableStore(usePinnedPlaylists);
   const account = useLibraryPlaylists(),
     signedIn = useSignedIn(),
     spotify = useSpotifyPlaylists(),
     i18n = useI18n();
+  const pinnedSet = $derived(new Set($pinnedPlaylists.pinned));
+  const accountPlaylists = $derived(
+    sortWithPinned(
+      account.data?.filter((item) => item.id !== 'LM' && item.id !== 'VLLM') ?? [],
+      'playlist',
+      (item) => item.id,
+      $pinnedPlaylists.pinned,
+    ),
+  );
+  const spotifyPlaylists = $derived(
+    sortWithPinned(
+      spotify.data ?? [],
+      'spotify-playlist',
+      (item) => item.id,
+      $pinnedPlaylists.pinned,
+    ),
+  );
   const primary = [
     { to: '/home', label: 'Home', Icon: Home },
     { to: '/explore', label: 'Explore', Icon: Compass },
@@ -129,7 +149,7 @@
           ><Heart size={17} /><span>{i18n.u('Liked Music')}</span></a
         >
       </li>
-      {#if signedIn.current}{#each account.data?.filter((item) => item.id !== 'LM' && item.id !== 'VLLM') ?? [] as playlist}<li
+      {#if signedIn.current}{#each accountPlaylists as playlist}<li
           >
             <a
               class={row}
@@ -137,22 +157,30 @@
               onclick={close}
               oncontextmenu={(event) =>
                 openPlaylistContextMenu(event, { ...playlist, kind: 'playlist' })}
-              ><ListMusic size={17} /><span class="truncate">{playlist.title}</span></a
+              >{#if pinnedSet.has(playlistPinKey('playlist', playlist.id))}<ListPin
+                  size={17}
+                />{:else}<ListMusic size={17} class="shrink-0" />{/if}<span class="truncate"
+                >{playlist.title}</span
+              ></a
             >
           </li>{/each}{/if}
     </ul>
-    {#if spotify.data?.length}<h2 class="mt-4 px-2 py-1 type-callout-emphasized text-secondary">
+    {#if spotifyPlaylists.length}<h2 class="mt-4 px-2 py-1 type-callout-emphasized text-secondary">
         Spotify
       </h2>
       <ul>
-        {#each spotify.data as playlist}<li>
+        {#each spotifyPlaylists as playlist}<li>
             <a
               class={row}
               href={`#/spotify-playlist/${encodeURIComponent(playlist.id)}`}
               onclick={close}
               oncontextmenu={(event) =>
                 openPlaylistContextMenu(event, spotifyPlaylistItem(playlist))}
-              ><ListMusic size={17} /><span class="truncate">{playlist.name}</span></a
+              >{#if pinnedSet.has(playlistPinKey('spotify-playlist', playlist.id))}<ListPin
+                  size={17}
+                />{:else}<ListMusic size={17} class="shrink-0" />{/if}<span class="truncate"
+                >{playlist.name}</span
+              ></a
             >
           </li>{/each}
       </ul>{/if}
@@ -186,4 +214,4 @@
     onclick={close}
     aria-label="Close navigation"
   ></button>{/if}
-<MusicItemMenu menu={contextMenu} onClose={() => (contextMenu = null)} />
+<MusicItemMenu menu={contextMenu} allowPin onClose={() => (contextMenu = null)} />

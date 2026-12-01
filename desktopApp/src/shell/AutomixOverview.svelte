@@ -12,6 +12,7 @@
   const player = readableStore(usePlayer),
     settings = readableStore(useAutomixSettings);
   let timedOut = $state(false);
+  const currentEntry = $derived($player.queue[$player.index]);
   const next = $derived(
     $player.queue[$player.index + 1] ?? ($player.repeat === 'all' ? $player.queue[0] : undefined),
   );
@@ -55,18 +56,43 @@
           ? 'No upcoming transition is available for this queue or playback mode.'
           : 'Planning the upcoming transition…',
   );
-  const placeholder = (incoming: boolean): AutomixOverviewDeck => ({
-    videoId: '',
-    title: incoming ? 'Upcoming song' : 'Current song',
-    artist: '',
-    bpm: null,
-    durationSec: null,
-    cue: null,
-    energy: [],
-    analyzing: !timedOut && $player.automix,
-  });
-  const outgoing = $derived(overview?.outgoing ?? placeholder(false));
-  const incoming = $derived(overview?.incoming ?? placeholder(true));
+  const fallbackDeck = (isIncoming: boolean): AutomixOverviewDeck => {
+    const track = isIncoming ? next?.track : currentEntry?.track;
+    const np = isIncoming ? null : $player.nowPlaying;
+    const artist =
+      np?.artist || track?.artists?.map((a) => a.name).filter(Boolean).join(', ') || '';
+    return {
+      videoId: np?.videoId || track?.videoId || '',
+      title: np?.title || track?.title || (isIncoming ? 'Upcoming song' : 'Current song'),
+      artist,
+      bpm: null,
+      durationSec: np?.durationSec ?? track?.durationSec ?? null,
+      cue: null,
+      energy: [],
+      analyzing: !timedOut && $player.automix,
+    };
+  };
+  const mergeDeck = (
+    deck: AutomixOverviewDeck | undefined,
+    fallback: AutomixOverviewDeck,
+  ): AutomixOverviewDeck =>
+    deck
+      ? {
+          ...deck,
+          videoId: deck.videoId || fallback.videoId,
+          title: deck.title || fallback.title,
+          artist: deck.artist || fallback.artist,
+          durationSec: deck.durationSec ?? fallback.durationSec,
+        }
+      : fallback;
+  const outgoing = $derived(mergeDeck(overview?.outgoing, fallbackDeck(false)));
+  const incoming = $derived(mergeDeck(overview?.incoming, fallbackDeck(true)));
+  const planning = $derived(
+    $player.automix &&
+      !planned &&
+      !snapshot?.transitionDetail?.blocked &&
+      (outgoing.analyzing || incoming.analyzing || (!overview && !timedOut)),
+  );
   const overlapDuration = $derived(
     overview?.envelope?.durationSec ?? snapshot?.transitionDuration ?? null,
   );
@@ -127,7 +153,8 @@
     return () => cancelAnimationFrame(raf);
   });
   function artwork(videoId: string): string | null {
-    if ($player.nowPlaying?.videoId === videoId) return $player.nowPlaying.artworkUrl;
+    if (!videoId) return null;
+    if ($player.nowPlaying?.videoId === videoId) return $player.nowPlaying.artworkUrl ?? null;
     return $player.queue.find((entry) => entry.track.videoId === videoId)?.track.thumbnail ?? null;
   }
 </script>
@@ -148,11 +175,11 @@
         envelope={planned ? overview?.envelope : undefined}
         progress={smoothProgress}
         duration={planned ? overlapDuration : null}
-        planning={!timedOut && !overview && $player.automix}
+        {planning}
       />
       <AutomixDeckHeader deck={incoming} artwork={artwork(incoming.videoId)} incoming />
     </div>
-    <p class:sr-only={planned} class="mix-status" role="status">{message}</p>
+    <p class="sr-only mix-status" role="status">{message}</p>
   </div>
 </Modal>
 
@@ -170,12 +197,5 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-  }
-  .mix-status:not(.sr-only) {
-    margin: 14px 16px 0;
-    font-size: 12px;
-    line-height: 18px;
-    color: #ffffff8c;
-    text-align: center;
   }
 </style>

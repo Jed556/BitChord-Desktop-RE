@@ -49,6 +49,7 @@ it('shows pending and unavailable states, closes with Escape and restores focus'
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
     'No upcoming transition',
   );
+  expect(dialog.querySelector('.mix-status')?.classList.contains('sr-only')).toBe(true);
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   expect(onClose).toHaveBeenCalledOnce();
   dialog.dispatchEvent(new Event('pointerdown', { bubbles: true }));
@@ -163,9 +164,110 @@ it('does not fabricate a waveform from phrase energy or retain a disabled previe
   app = mount(AutomixOverview, { target: document.body, props: { onClose: vi.fn() } });
   flushSync();
   expect(document.querySelectorAll('.waveform-bands')).toHaveLength(0);
+  expect(document.querySelectorAll('.waveform-deck line')).toHaveLength(0);
   expect(document.body.textContent).toContain('Waveform unavailable');
   usePlayer.setState({ automix: false });
   flushSync();
   expect(document.body.textContent).not.toContain('Energy only');
   expect(document.body.textContent).toContain('Enable Automix');
+  expect(document.querySelector('.mix-status')?.classList.contains('sr-only')).toBe(true);
+});
+
+it('renders a finished deck waveform immediately while the other deck is still analyzing and hides status text', () => {
+  const waveform = buildMixWaveform(
+    Float32Array.from({ length: 18000 }, (_, i) => Math.sin(i * 0.7) * 0.4),
+    100,
+  );
+  usePlayer.setState({
+    automixState: {
+      currentKey: 'a',
+      nextKey: 'b',
+      overview: {
+        outgoing: {
+          videoId: 'a',
+          title: 'Analyzed outgoing',
+          artist: 'Artist A',
+          bpm: 95,
+          durationSec: 180,
+          cue: null,
+          energy: [0.3, 0.5],
+          waveform,
+          key: '3B',
+          analyzing: false,
+        },
+        incoming: {
+          videoId: 'b',
+          title: 'Analyzing incoming',
+          artist: 'Artist B',
+          bpm: null,
+          durationSec: null,
+          cue: null,
+          energy: [],
+          analyzing: true,
+        },
+      },
+      plan: null,
+      window: null,
+      loop: null,
+    } as any,
+  });
+  app = mount(AutomixOverview, { target: document.body, props: { onClose: vi.fn() } });
+  flushSync();
+  const dialog = document.querySelector('[role="dialog"]')!;
+  const outgoingDeck = dialog.querySelector('[data-deck="outgoing"]')!;
+  const incomingDeck = dialog.querySelector('[data-deck="incoming"]')!;
+  expect(outgoingDeck.querySelectorAll('.waveform-bands path')).toHaveLength(3);
+  expect(incomingDeck.querySelector('[aria-label="Analyzing waveform"]')).not.toBeNull();
+  expect(dialog.textContent).not.toContain('Waveform unavailable');
+  expect(dialog.querySelectorAll('.transition-frame')).toHaveLength(2);
+  expect(dialog.querySelector('.mix-status')?.classList.contains('sr-only')).toBe(true);
+});
+
+it('shows current and queued track metadata in deck headers when overview is unavailable', () => {
+  usePlayer.setState({
+    queue: [
+      {
+        entryId: 'a',
+        tier: 'context',
+        source: null,
+        track: {
+          videoId: 'a',
+          title: 'Current Track Title',
+          artists: [{ name: 'Current Artist', id: null }],
+          durationSec: 215,
+          thumbnail: 'https://img.example/a.jpg',
+        } as any,
+      },
+      {
+        entryId: 'b',
+        tier: 'context',
+        source: null,
+        track: {
+          videoId: 'b',
+          title: 'Queued Next Title',
+          artists: [{ name: 'Next Artist', id: null }],
+          durationSec: 184,
+          thumbnail: 'https://img.example/b.jpg',
+        } as any,
+      },
+    ],
+    index: 0,
+    nowPlaying: {
+      videoId: 'a',
+      title: 'Current Track Title',
+      artist: 'Current Artist',
+      artworkUrl: 'https://img.example/a.jpg',
+      durationSec: 215,
+    } as any,
+    automixState: null,
+  });
+  app = mount(AutomixOverview, { target: document.body, props: { onClose: vi.fn() } });
+  flushSync();
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain('Current Track Title');
+  expect(dialog.textContent).toContain('Current Artist');
+  expect(dialog.textContent).toContain('3:35');
+  expect(dialog.textContent).toContain('Queued Next Title');
+  expect(dialog.textContent).toContain('Next Artist');
+  expect(dialog.textContent).toContain('3:04');
 });

@@ -222,6 +222,7 @@ export function liquidGlass(node: HTMLElement, lens = true) {
   let map: SVGFEImageElement | undefined;
   let resize: ResizeObserver | undefined;
   let frame = 0;
+  let resizeTimer = 0;
   let lastSize = '';
   let tracking = false;
   let pointer: { x: number; y: number } | undefined;
@@ -274,6 +275,8 @@ export function liquidGlass(node: HTMLElement, lens = true) {
     node.style.removeProperty('--glass-light-y');
     cancelAnimationFrame(frame);
     frame = 0;
+    clearTimeout(resizeTimer);
+    resizeTimer = 0;
   };
   const render = () => {
     const width = node.offsetWidth || node.getBoundingClientRect().width;
@@ -368,7 +371,18 @@ export function liquidGlass(node: HTMLElement, lens = true) {
     merge('channel-rg', 'channel-2', 'refracted');
     definitions.append(filter);
     document.body.append(definitions);
-    resize = new ResizeObserver(render);
+    const scheduleRender = () => {
+      if (!lastSize) {
+        render();
+        return;
+      }
+      clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        resizeTimer = 0;
+        render();
+      }, 120);
+    };
+    resize = new ResizeObserver(scheduleRender);
     resize.observe(node);
     render();
   };

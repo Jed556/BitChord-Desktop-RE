@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
+  import { cubicIn, cubicOut } from 'svelte/easing';
+  import { scale } from 'svelte/transition';
   import { portal } from '@/lib/portal';
-  import { liquidGlass } from '@/desktop/glass';
+  import { glassAppearance, liquidGlass } from '@/desktop/glass';
   let {
     anchor = null,
     point = null,
@@ -20,6 +22,10 @@
     children: Snippet;
   } = $props();
   let panel = $state<HTMLDivElement>();
+  let backdrop = $state<HTMLDivElement>();
+  let content = $state<HTMLDivElement>();
+  let closing = $state(false);
+  let settleTimer = 0;
   let position = $state<{
     left?: number;
     right?: number;
@@ -28,6 +34,16 @@
     maxHeight?: number;
     minWidth?: number;
   }>({});
+  const transformOrigin = $derived.by(() => {
+    const x =
+      placement === 'below-center' && !point
+        ? 'center'
+        : position.right !== undefined
+          ? 'right'
+          : 'left';
+    const y = position.bottom !== undefined ? 'bottom' : 'top';
+    return `${x} ${y}`;
+  });
   $effect(() => {
     const margin = 8;
     if (point) {
@@ -94,7 +110,79 @@
     panel
       ?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')
       ?.focus({ preventScroll: true });
+
+    const RESIZE_DURATION = 220;
+    const RESIZE_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+    let lastRect = { width: panel?.offsetWidth ?? 0, height: panel?.offsetHeight ?? 0 };
+    let animating = false;
+
+    const finishResize = () => {
+      clearTimeout(settleTimer);
+      settleTimer = 0;
+      animating = false;
+      if (!panel) return;
+      panel.style.transition = '';
+      panel.style.width = '';
+      panel.style.height = '';
+      panel.style.overflowY = '';
+      lastRect = { width: panel.offsetWidth, height: panel.offsetHeight };
+    };
+
+    const animateResize = () => {
+      if (closing || !panel || !content) return;
+      if (!glassAppearance.getState().motion) {
+        if (animating) finishResize();
+        else lastRect = { width: panel.offsetWidth, height: panel.offsetHeight };
+        return;
+      }
+      if (lastRect.width === 0 || lastRect.height === 0) {
+        lastRect = { width: panel.offsetWidth, height: panel.offsetHeight };
+        return;
+      }
+      const computed = animating ? getComputedStyle(panel) : null;
+      const fromW = computed ? parseFloat(computed.width) || panel.offsetWidth : lastRect.width;
+      const fromH = computed ? parseFloat(computed.height) || panel.offsetHeight : lastRect.height;
+
+      panel.style.transition = 'none';
+      panel.style.width = '';
+      panel.style.height = '';
+      panel.style.overflowY = '';
+      const targetW = panel.offsetWidth;
+      const targetH = panel.offsetHeight;
+
+      if (Math.abs(targetW - fromW) < 1 && Math.abs(targetH - fromH) < 1) {
+        finishResize();
+        return;
+      }
+
+      panel.style.width = `${fromW}px`;
+      panel.style.height = `${fromH}px`;
+      panel.style.overflowY = 'hidden';
+      void panel.offsetHeight;
+      animating = true;
+      panel.style.transition = `width ${RESIZE_DURATION}ms ${RESIZE_EASING}, height ${RESIZE_DURATION}ms ${RESIZE_EASING}`;
+      panel.style.width = `${targetW}px`;
+      panel.style.height = `${targetH}px`;
+      clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(finishResize, RESIZE_DURATION + 40);
+    };
+
+    const observer = content ? new MutationObserver(animateResize) : null;
+    if (content && observer) {
+      observer.observe(content, { childList: true, subtree: true, characterData: true });
+    }
+    const onTransitionEnd = (event: TransitionEvent) => {
+      if (
+        event.target === panel &&
+        (event.propertyName === 'height' || event.propertyName === 'width')
+      ) {
+        finishResize();
+      }
+    };
+    panel?.addEventListener('transitionend', onTransitionEnd);
+
     const key = (event: KeyboardEvent) => {
+      if (closing) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -118,13 +206,21 @@
       } else if (event.key === 'Tab') onClose();
     };
     const scroll = (event: Event) => {
+      if (closing) return;
       if (!panel?.contains(event.target as Node)) onClose();
     };
-    const resize = () => onClose();
+    const resize = () => {
+      if (closing) return;
+      onClose();
+    };
     document.addEventListener('keydown', key, true);
     document.addEventListener('scroll', scroll, true);
     window.addEventListener('resize', resize);
     return () => {
+      observer?.disconnect();
+      panel?.removeEventListener('transitionend', onTransitionEnd);
+      clearTimeout(settleTimer);
+      settleTimer = 0;
       document.removeEventListener('keydown', key, true);
       document.removeEventListener('scroll', scroll, true);
       window.removeEventListener('resize', resize);
@@ -134,15 +230,38 @@
 
 <div class="contents" use:portal>
   <div
+    bind:this={backdrop}
     class="fixed inset-0 z-[calc(var(--z-contextual-menus)-1)]"
+    class:pointer-events-none={closing}
     role="presentation"
-    onpointerdown={onClose}
+    onpointerdown={() => {
+      if (!closing) onClose();
+    }}
     aria-hidden="true"
   ></div>
   <div
     bind:this={panel}
     use:liquidGlass
-    class="fixed z-(--z-contextual-menus) max-w-[300px] min-w-[185px] animate-menu-in overflow-y-auto rounded-[10px] bg-thick-material p-[5px] shadow-[0_0_0_0.5px_var(--vibrantDivider),0_10px_40px_var(--glassMaterialShadowColor)] [backdrop-filter:saturate(2.2)_blur(32px)]"
+    in:scale|global={{
+      start: 0.96,
+      duration: glassAppearance.getState().motion ? 140 : 0,
+      easing: cubicOut,
+    }}
+    out:scale|global={{
+      start: 0.96,
+      duration: glassAppearance.getState().motion ? 110 : 0,
+      easing: cubicIn,
+    }}
+    onoutrostart={() => {
+      clearTimeout(settleTimer);
+      settleTimer = 0;
+      closing = true;
+      if (panel) panel.style.pointerEvents = 'none';
+      if (backdrop) backdrop.style.pointerEvents = 'none';
+    }}
+    class="fixed z-(--z-contextual-menus) max-w-[300px] min-w-[185px] overflow-x-hidden overflow-y-auto rounded-[10px] bg-thick-material p-[5px] shadow-[0_0_0_0.5px_var(--vibrantDivider),0_10px_40px_var(--glassMaterialShadowColor)] [backdrop-filter:saturate(2.2)_blur(32px)]"
+    class:pointer-events-none={closing}
+    style:transform-origin={transformOrigin}
     style:left={position.left === undefined ? undefined : `${position.left}px`}
     style:right={position.right === undefined ? undefined : `${position.right}px`}
     style:top={position.top === undefined ? undefined : `${position.top}px`}
@@ -152,6 +271,6 @@
     role="menu"
     aria-label={label}
   >
-    {@render children()}
+    <div bind:this={content} class="min-w-0">{@render children()}</div>
   </div>
 </div>

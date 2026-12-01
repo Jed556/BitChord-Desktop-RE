@@ -27,13 +27,21 @@
     const half = Math.max(7, Math.min(36, 7 + 29 * Math.max(0, Math.min(1, env))));
     return { x, half };
   });
+  function previewCue(deck: AutomixOverviewDeck, incoming: boolean): [number, number] | undefined {
+    const dur = deck.waveform?.durationSec ?? 0;
+    if (deck.cue || dur <= 0) return undefined;
+    const span = Math.min(16, Math.max(4, dur * 0.2));
+    if (incoming) return [0, Math.min(dur, span)];
+    const end = Math.max(span, dur - Math.min(8, dur * 0.1));
+    return [Math.max(0, end - span), end];
+  }
   const rows = $derived([
     {
       deck: outgoing,
       centre: 71,
       top: 16,
       fade: envelope?.fadeOut ?? [],
-      paths: waveformPaths(outgoing, 71),
+      paths: waveformPaths(outgoing, 71, previewCue(outgoing, false)),
       colors: ['#9870ea', '#c099ef', '#e5d5f9'],
     },
     {
@@ -41,7 +49,7 @@
       centre: 199,
       top: 144,
       fade: envelope?.fadeIn ?? [],
-      paths: waveformPaths(incoming, 199),
+      paths: waveformPaths(incoming, 199, previewCue(incoming, true)),
       colors: ['#e96a82', '#f59a9f', '#ffe0d6'],
     },
   ]);
@@ -145,19 +153,11 @@
               </g>
             </g>
           {:else}
-            <line
-              x1="0"
-              x2="400"
-              y1={row.centre}
-              y2={row.centre}
-              stroke={row.colors[1]}
-              stroke-opacity=".35"
-            />
             <text x="200" y={row.centre + 4} text-anchor="middle" fill="#b3b3b3" font-size="12"
               >Waveform unavailable</text
             >
           {/if}
-          {#if (row.deck.cue && row.fade.length) || row.deck.analyzing || planning}
+          {#if row.paths.length || (row.deck.cue && row.fade.length) || row.deck.analyzing || planning}
             <path
               class="transition-frame"
               d={i ? `M${BOX_START},254 V144 H${BOX_END}` : `M${BOX_START},16 H${BOX_END} V126`}

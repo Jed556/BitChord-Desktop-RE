@@ -3,6 +3,8 @@
   import ListEnd from 'lucide-svelte/icons/list-end';
   import ListMusic from 'lucide-svelte/icons/list-music';
   import ListStart from 'lucide-svelte/icons/list-start';
+  import Pin from 'lucide-svelte/icons/pin';
+  import PinOff from 'lucide-svelte/icons/pin-off';
   import Play from 'lucide-svelte/icons/play';
   import Share2 from 'lucide-svelte/icons/share-2';
   import Shuffle from 'lucide-svelte/icons/shuffle';
@@ -21,6 +23,12 @@
   import type { MusicItem, Track } from '@/data/music/types';
   import { reportDeviceError } from '@/desktop/deviceLibrary';
   import { navigate } from '@/routes';
+  import { readableStore } from '@/lib/reactivity.svelte';
+  import {
+    playlistPinKey,
+    usePinnedPlaylists,
+    type PinnablePlaylistKind,
+  } from '@/state/pinnedPlaylists';
   import { usePlayer } from '@/state/player';
   import { useUi } from '@/state/ui';
   import { artistHref } from './links';
@@ -29,11 +37,15 @@
 
   let {
     target,
+    allowPin = false,
     onClose,
   }: {
     target: MusicMenuTarget | null;
+    allowPin?: boolean;
     onClose: () => void;
   } = $props();
+
+  const pinnedPlaylists = readableStore(usePinnedPlaylists);
 
   function go(href: string | null) {
     if (href) {
@@ -204,6 +216,13 @@
   {@const canQueue = item.kind === 'album' || item.kind === 'playlist' || item.kind === 'artist'}
   {@const openHref = itemHref(item)}
   {@const share = itemShareUrl(item)}
+  {@const pinKind: PinnablePlaylistKind | null =
+    allowPin && item.kind === 'playlist' && item.id !== 'LM' && item.id !== 'VLLM'
+      ? 'playlist'
+      : allowPin && item.kind === 'spotify-playlist'
+        ? 'spotify-playlist'
+        : null}
+  {@const isPinned = pinKind ? $pinnedPlaylists.pinned.includes(playlistPinKey(pinKind, item.id)) : false}
   {#if canQueue}
     <MenuItem onSelect={() => runItemPlayback('play', item)}>
       {#snippet icon()}<Play size={15} />{/snippet}{item.kind === 'artist'
@@ -220,6 +239,17 @@
       {#snippet icon()}<ListEnd size={15} />{/snippet}Add to Queue
     </MenuItem>
     <MenuSeparator />
+  {/if}
+  {#if pinKind}
+    <MenuItem
+      onSelect={() => {
+        usePinnedPlaylists.getState().togglePin(pinKind, item.id);
+        onClose();
+      }}
+    >
+      {#snippet icon()}{#if isPinned}<PinOff size={15} />{:else}<Pin size={15} />{/if}{/snippet}
+      {isPinned ? 'Unpin' : 'Pin to Top'}
+    </MenuItem>
   {/if}
   {#if openHref}
     <MenuItem

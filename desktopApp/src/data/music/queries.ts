@@ -34,6 +34,7 @@ import {
   setTrackLiked,
   type LikeStatus,
   type Paged,
+  type PlaylistOption,
 } from './api';
 import { isLibrarySection, LIKED_MUSIC_PLAYLIST, type LibrarySection } from './library';
 import type {
@@ -41,6 +42,7 @@ import type {
   BrowseLink,
   BrowsePage,
   HeaderInfo,
+  MusicItem,
   PlaylistPage,
   Shelf,
   Track,
@@ -412,13 +414,23 @@ export function useSetListSaved() {
   }));
 }
 
+function sidebarPlaylistsAsOptions(): PlaylistOption[] | undefined {
+  const sidebar = queryClient.getQueryData<MusicItem[]>(['music', 'library', 'sidebar-playlists']);
+  if (!sidebar?.length) return undefined;
+  const options = sidebar
+    .filter((item) => item.id !== LIKED_MUSIC_PLAYLIST && item.id !== `VL${LIKED_MUSIC_PLAYLIST}`)
+    .map((item) => ({ playlistId: item.id.replace(/^VL/, ''), title: item.title }));
+  return options.length ? options : undefined;
+}
+
 export function usePlaylistOptions(videoId: Value<string>, enabled: Value<boolean>) {
   const signedIn = useSignedIn();
   return useQuery(() => ({
-    queryKey: ['music', 'playlist-options', read(videoId)],
+    queryKey: ['music', 'library', 'playlist-options'],
     queryFn: () => fetchPlaylistOptions(read(videoId)),
     enabled: signedIn.current && read(enabled),
-    staleTime: 0,
+    staleTime: 2 * 60_000,
+    placeholderData: (previous) => previous ?? sidebarPlaylistsAsOptions(),
   }));
 }
 

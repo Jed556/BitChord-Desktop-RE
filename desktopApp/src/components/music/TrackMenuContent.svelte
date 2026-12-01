@@ -8,6 +8,7 @@
   import Heart from 'lucide-svelte/icons/heart';
   import Info from 'lucide-svelte/icons/info';
   import ListEnd from 'lucide-svelte/icons/list-end';
+  import ListMusic from 'lucide-svelte/icons/list-music';
   import ListPlus from 'lucide-svelte/icons/list-plus';
   import ListStart from 'lucide-svelte/icons/list-start';
   import Moon from 'lucide-svelte/icons/moon';
@@ -22,6 +23,7 @@
   import Play from 'lucide-svelte/icons/play';
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import MenuItem from '@/components/MenuItem.svelte';
+  import ListPin from '@/components/icons/ListPin.svelte';
   import Spinner from '@/components/common/Spinner.svelte';
   import { albumHref, artistHref } from './links';
   import { fetchRadio, findArtistPageId } from '@/data/music/api';
@@ -36,6 +38,7 @@
   import type { Track } from '@/data/music/types';
   import { albumPageFor } from '@/shell/nowPlayingLinks';
   import { PLAYBACK_SPEED_CHOICES, usePlayer } from '@/state/player';
+  import { playlistPinKey, sortWithPinned, usePinnedPlaylists } from '@/state/pinnedPlaylists';
   import { useUi } from '@/state/ui';
   import { navigate } from '@/routes';
   import { readableStore } from '@/lib/reactivity.svelte';
@@ -61,14 +64,20 @@
     onOpenInfo: (track: Track) => void;
   } = $props();
   let view = $state<'main' | 'playlists' | 'sleep-timer' | 'playback-speed'>('main'),
+    viewChanged = $state(false),
     counterpart = $state<Track | null>(null),
     resolvingVersion = $state(false),
     container = $state<HTMLDivElement>(),
     problem = $state('');
+  const switchView = (next: typeof view) => {
+    viewChanged = true;
+    view = next;
+  };
   const player = readableStore(usePlayer),
     sleep = readableStore(useSleepTimer),
     sources = readableStore(useSources),
     device = readableStore(useDeviceLibrary),
+    pinnedPlaylists = readableStore(usePinnedPlaylists),
     signedIn = useSignedIn();
   const status = useLikeStatus(() =>
       track.videoId.startsWith('bcsrc:') || track.videoId.startsWith('bclocal:')
@@ -79,9 +88,18 @@
     setDisliked = useSetDisliked(),
     options = usePlaylistOptions(
       () => track.videoId,
-      () => view === 'playlists',
+      () => !isLocal,
     ),
     add = useAddToPlaylist();
+  const pinnedSet = $derived(new Set($pinnedPlaylists.pinned));
+  const sortedPlaylistOptions = $derived(
+    sortWithPinned(
+      options.data ?? [],
+      'playlist',
+      (option) => option.playlistId,
+      $pinnedPlaylists.pinned,
+    ),
+  );
   const isCurrent = $derived($player.nowPlaying?.videoId === track.videoId),
     isLocal = $derived(track.videoId.startsWith('bcsrc:') || track.videoId.startsWith('bclocal:'));
   const canRevert = $derived($player.nowPlaying?.stream?.mode === 'addon'),
@@ -206,12 +224,14 @@
     {title}
   </div>{/snippet}
 <div bind:this={container} data-current-player-menu={isCurrent ? '' : undefined}>
-  {#if view !== 'main'}<MenuItem onSelect={() => (view = 'main')}
-      >{#snippet icon()}<ChevronLeft size={14} />{/snippet}Back</MenuItem
-    >{@render separator()}
+  {#key view}
+    <div class={viewChanged ? 'animate-fade' : undefined}>
+      {#if view !== 'main'}<MenuItem onSelect={() => switchView('main')}
+          >{#snippet icon()}<ChevronLeft size={14} />{/snippet}Back</MenuItem
+        >{@render separator()}
     {#if view === 'playlists'}
       {@render heading('Add to Playlist')}
-      {#if options.isPending || options.isError || options.data?.length === 0}<MenuItem
+      {#if sortedPlaylistOptions.length === 0 && (options.isPending || options.isError || options.data?.length === 0)}<MenuItem
           disabled
           onSelect={() => {}}
           >{options.isPending
@@ -220,13 +240,16 @@
               ? 'Couldn’t load your playlists'
               : 'No playlists yet'}</MenuItem
         >{/if}
-      {#each options.data ?? [] as option (option.playlistId)}<MenuItem
+      {#each sortedPlaylistOptions as option (option.playlistId)}<MenuItem
           disabled={add.isPending}
           onSelect={() =>
             add.mutate(
               { playlistId: option.playlistId, videoId: track.videoId },
               { onSuccess: onClose, onError: (error) => (problem = String(error)) },
-            )}>{option.title}</MenuItem
+            )}
+          >{#snippet icon()}{#if pinnedSet.has(playlistPinKey('playlist', option.playlistId))}<ListPin
+                size={15}
+              />{:else}<ListMusic size={15} />{/if}{/snippet}{option.title}</MenuItem
         >{/each}
     {:else if view === 'sleep-timer'}
       {@render heading(`Sleep Timer${sleepRemaining ? ` · ${sleepRemaining}` : ''}`)}
@@ -369,7 +392,7 @@
             fill={status.data === 'DISLIKE' ? 'currentColor' : 'none'}
           />{/snippet}{status.data === 'DISLIKE' ? 'Remove dislike' : 'Dislike'}</MenuItem
       >
-      <MenuItem onSelect={() => (view = 'playlists')}
+      <MenuItem onSelect={() => switchView('playlists')}
         >{#snippet icon()}<ListPlus size={15} />{/snippet}{#snippet trailing()}<ChevronRight
             size={14}
           />{/snippet}Add to Playlist</MenuItem
@@ -401,13 +424,13 @@
           useUi.setState({ automixOverviewOpen: true });
         }}>{#snippet icon()}<Sparkles size={15} />{/snippet}Automix overview</MenuItem
       >{/if}
-    <MenuItem onSelect={() => (view = 'sleep-timer')}
+    <MenuItem onSelect={() => switchView('sleep-timer')}
       >{#snippet icon()}<Moon size={15} />{/snippet}{#snippet trailing()}<span
           class="flex items-center gap-1 text-xs"
           >{sleepRemaining ?? 'Off'}<ChevronRight size={14} /></span
         >{/snippet}Sleep Timer</MenuItem
     >
-    <MenuItem onSelect={() => (view = 'playback-speed')}
+    <MenuItem onSelect={() => switchView('playback-speed')}
       >{#snippet icon()}<Gauge size={15} />{/snippet}{#snippet trailing()}<span
           class="flex items-center gap-1 text-xs"
           >{$player.playbackRate}×<ChevronRight size={14} /></span
@@ -422,6 +445,8 @@
       }}>{#snippet icon()}<Info size={15} />{/snippet}Song Info</MenuItem
     >
     <MenuItem onSelect={share}>{#snippet icon()}<Share2 size={15} />{/snippet}Share</MenuItem>
-  {/if}
+      {/if}
+    </div>
+  {/key}
   {#if problem}<p class="px-2 py-1 type-callout text-destructive" role="alert">{problem}</p>{/if}
 </div>

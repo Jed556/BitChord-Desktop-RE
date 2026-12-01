@@ -52,7 +52,8 @@
       <rect class="desktop-action-tile-base" width="35" height="35" mask={`url(#${maskId})`} />
       <rect class="desktop-action-tile-dodge" width="35" height="35" mask={`url(#${maskId})`} />
     {:else}
-      {@render paneGlyph('currentColor')}
+      <g class="desktop-action-glyph-base">{@render paneGlyph('currentColor')}</g>
+      <g class="desktop-action-glyph-dodge">{@render paneGlyph('currentColor')}</g>
     {/if}
   {:else if name === 'shuffle'}
     <path

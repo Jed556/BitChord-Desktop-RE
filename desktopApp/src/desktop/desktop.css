@@ -356,6 +356,21 @@
   .desktop-action-tile-dodge {
   display: none;
 }
+:root[data-disable-blend-effects='true']
+  :is([data-full-screen], [data-current-player-menu])
+  .desktop-action-glyph-base {
+  color: rgba(255, 255, 255, 0.78);
+}
+:root[data-disable-blend-effects='true']
+  :is([data-full-screen], [data-current-player-menu])
+  .desktop-action-glyph-dodge {
+  display: none;
+}
+:root[data-disable-blend-effects='true']
+  :is([data-full-screen], [data-current-player-menu])
+  .desktop-expanded-scrubber-fill {
+  background: rgba(255, 255, 255, 0.85);
+}
 .detail-full-bleed {
   position: relative;
   isolation: isolate;
@@ -1170,15 +1185,15 @@ span.desktop-quality-label.is-pulsing:hover {
   flex: none;
 }
 .desktop-expanded-scrubber-track {
-  background: color-mix(in srgb, var(--player-tint, #fff) 24%, transparent);
+  background: color-mix(in srgb, var(--player-tint, #fff) 20%, transparent);
   mix-blend-mode: plus-lighter;
 }
 .desktop-expanded-scrubber-fill {
-  background: rgba(255, 255, 255, 0.78);
+  background: color-mix(in srgb, var(--player-tint, #fff) 44%, transparent);
 }
 .group\/hit:hover .desktop-expanded-scrubber-fill,
 [data-dragging] .desktop-expanded-scrubber-fill {
-  background: rgba(255, 255, 255, 0.96);
+  background: color-mix(in srgb, var(--player-tint, #fff) 62%, transparent);
 }
 .desktop-scrubber-times {
   color: color-mix(in srgb, var(--player-tint, #fff) 58%, transparent);
@@ -1236,8 +1251,8 @@ span.desktop-quality-label.is-pulsing:hover {
   border-radius: 4px;
   background: linear-gradient(
     to right,
-    rgba(255, 255, 255, 0.85) var(--fill),
-    color-mix(in srgb, var(--player-tint, #fff) 24%, transparent) var(--fill)
+    color-mix(in srgb, var(--player-tint, #fff) 48%, transparent) var(--fill),
+    color-mix(in srgb, var(--player-tint, #fff) 20%, transparent) var(--fill)
   );
 }
 .desktop-expanded-volume input::-moz-range-track {
@@ -1245,8 +1260,8 @@ span.desktop-quality-label.is-pulsing:hover {
   border-radius: 4px;
   background: linear-gradient(
     to right,
-    rgba(255, 255, 255, 0.85) var(--fill),
-    color-mix(in srgb, var(--player-tint, #fff) 24%, transparent) var(--fill)
+    color-mix(in srgb, var(--player-tint, #fff) 48%, transparent) var(--fill),
+    color-mix(in srgb, var(--player-tint, #fff) 20%, transparent) var(--fill)
   );
 }
 .desktop-expanded-volume input::-webkit-slider-thumb {
@@ -1296,11 +1311,22 @@ span.desktop-quality-label.is-pulsing:hover {
   border-radius: 7px;
   color: color-mix(in srgb, var(--player-tint, #fff) 75%, transparent);
   background: transparent;
-  mix-blend-mode: plus-lighter;
+  mix-blend-mode: normal;
   cursor: pointer;
   transition:
     color 180ms,
     background-color 180ms;
+}
+.desktop-action-glyph-base {
+  color: color-mix(in srgb, var(--player-tint, #fff) 20%, transparent);
+  transition: color 180ms;
+}
+.desktop-player-action:hover .desktop-action-glyph-base {
+  color: color-mix(in srgb, var(--player-tint, #fff) 30%, transparent);
+}
+.desktop-action-glyph-dodge {
+  color: color-mix(in srgb, var(--player-tint, #fff) 50%, #000);
+  mix-blend-mode: color-dodge;
 }
 .desktop-player-action::before {
   content: '';
@@ -1342,40 +1368,43 @@ span.desktop-quality-label.is-pulsing:hover {
   position: absolute;
   top: 0;
   left: 50%;
-  transform: translateX(-50%);
-  width: 129px;
+  transform: translate3d(-50%, 0, 0);
+  width: 194px;
   height: 44px;
-  border-radius: 1000px;
+  border-radius: 22px;
   background: color-mix(in srgb, var(--player-tint, #fff) 14%, transparent);
-  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--player-tint, #fff) 16%, transparent);
   mix-blend-mode: plus-lighter;
-  overflow: hidden;
-  transition: width 240ms cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
+  clip-path: inset(0px 32.5px 0px 32.5px round 22px);
+  will-change: clip-path;
+  transition: clip-path 240ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 .desktop-action-capsule.is-queue-modes {
-  width: 194px;
+  clip-path: inset(0px 0px 0px 0px round 22px);
 }
 .desktop-capsule-content {
   position: absolute;
   top: 0;
   bottom: 0;
   left: 50%;
-  transform: translateX(-50%);
+  transform: translate3d(-50%, 0, 0);
   display: flex;
   width: max-content;
   opacity: 1;
-  transition: opacity 180ms 140ms;
+  pointer-events: auto;
+  will-change: opacity;
+  transition: opacity 180ms 100ms ease-out;
 }
 .desktop-queue-modes,
 .is-queue-modes .desktop-output-modes {
   opacity: 0;
   pointer-events: none;
-  transition: opacity 140ms;
+  transition: opacity 110ms ease-in;
 }
 .is-queue-modes .desktop-queue-modes {
   opacity: 1;
   pointer-events: auto;
-  transition: opacity 180ms 140ms;
+  transition: opacity 180ms 100ms ease-out;
 }
 .desktop-capsule-content > button {
   position: relative;

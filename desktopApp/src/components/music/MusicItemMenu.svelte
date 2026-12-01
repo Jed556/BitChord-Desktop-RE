@@ -10,9 +10,11 @@
 
   let {
     menu,
+    allowPin = false,
     onClose,
   }: {
     menu: MusicMenuState | null;
+    allowPin?: boolean;
     onClose: () => void;
   } = $props();
 
@@ -54,7 +56,7 @@
             }}
           />
         {:else}
-          <EntityMenuContent target={activeMenu.target} {onClose} />
+          <EntityMenuContent target={activeMenu.target} {allowPin} {onClose} />
         {/if}
       </Menu>
     {/if}

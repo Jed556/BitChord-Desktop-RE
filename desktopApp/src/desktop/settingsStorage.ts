@@ -10,6 +10,7 @@ const KEYS = new Set([
   'bitchord:video-quality',
   'bitchord:automix',
   'bitchord:automix-performance',
+  'bitchord:pinned-playlists',
 ]);
 type Entry = { format: 'json' | 'text'; value: unknown };
 type Snapshot = Record<string, Entry>;

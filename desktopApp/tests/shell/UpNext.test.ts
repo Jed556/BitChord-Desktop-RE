@@ -151,7 +151,7 @@ describe('UpNext', () => {
     expect(clickSpy).toHaveBeenCalled();
   });
 
-  it('handles dragstart with dataTransfer and drop to reorder', () => {
+  it('handles pointer drag and drop to reorder', () => {
     const t0 = makeTrack('t0', 'Song 0');
     const t1 = makeTrack('t1', 'Song 1');
     const t2 = makeTrack('t2', 'Song 2');
@@ -170,50 +170,63 @@ describe('UpNext', () => {
 
     const rows = target.querySelectorAll('.queue-row');
     expect(rows.length).toBe(4);
+    rows.forEach((row, i) => {
+      vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+        top: i * 55,
+        bottom: (i + 1) * 55,
+        height: 55,
+        left: 0,
+        right: 300,
+        width: 300,
+        x: 0,
+        y: i * 55,
+        toJSON: () => {},
+      });
+    });
     const row1 = rows[1]!;
     const row2 = rows[2]!;
 
-    const setData = vi.fn();
-    const dragStartEvent = new Event('dragstart', { bubbles: true, cancelable: true });
-    Object.defineProperty(dragStartEvent, 'dataTransfer', {
-      value: {
-        effectAllowed: '',
-        setData,
-      },
-    });
-
-    row1.dispatchEvent(dragStartEvent);
-    expect(setData).toHaveBeenCalledWith('text/plain', '1');
-    expect(setData).toHaveBeenCalledWith('application/x-bitchord-queue', '1');
+    row1.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        button: 0,
+        isPrimary: true,
+        clientX: 50,
+        clientY: 80,
+      }),
+    );
 
     // Drag over row2 bottom half (after)
-    vi.spyOn(row2, 'getBoundingClientRect').mockReturnValue({
-      top: 100,
-      bottom: 155,
-      height: 55,
-      left: 0,
-      right: 300,
-      width: 300,
-      x: 0,
-      y: 100,
-      toJSON: () => {},
-    });
-
-    const dragOverEvent = new MouseEvent('dragover', {
-      bubbles: true,
-      cancelable: true,
-      clientY: 140,
-    });
-    row2.dispatchEvent(dragOverEvent);
+    window.dispatchEvent(
+      new PointerEvent('pointermove', {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        clientX: 50,
+        clientY: 145,
+      }),
+    );
     flushSync();
+    expect(row1.classList.contains('is-dragging')).toBe(true);
     expect(row2.classList.contains('is-over-bottom')).toBe(true);
+    expect(target.querySelector('.queue-row-floating')).not.toBeNull();
 
-    // Drop on row2
-    const dropEvent = new Event('drop', { bubbles: true, cancelable: true });
-    row2.dispatchEvent(dropEvent);
+    // Release pointer on row2
+    window.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        clientX: 50,
+        clientY: 145,
+      }),
+    );
     flushSync();
 
     expect(moveSpy).toHaveBeenCalledWith(1, 2);
+    expect(target.querySelector('.queue-row-floating')).toBeNull();
   });
 
   it('omits duplicate heading, description, and top action buttons in drawer variant', () => {
