@@ -5,19 +5,31 @@ import { glassAppearance } from '@/desktop/glass';
 
 describe('Menu animations', () => {
   let app: ReturnType<typeof mount> | undefined;
+  let pendingOutro: Promise<void> | undefined;
   let target: HTMLDivElement;
   let anchor: HTMLButtonElement;
   let menuSize = { width: 190, height: 180 };
 
   const origOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
   const origOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+  const origAnimate = HTMLElement.prototype.animate;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    pendingOutro = undefined;
     menuSize = { width: 190, height: 180 };
     glassAppearance.setState({ mode: 'frosted', motion: true });
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 });
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+
+    vi.spyOn(HTMLElement.prototype, 'animate').mockImplementation(function (
+      this: HTMLElement,
+      ...args: Parameters<typeof origAnimate>
+    ) {
+      const animation = origAnimate.apply(this, args);
+      void animation.finished.catch(() => {});
+      return animation;
+    });
 
     Object.defineProperty(HTMLElement.prototype, 'offsetWidth', {
       configurable: true,
@@ -50,6 +62,8 @@ describe('Menu animations', () => {
     document.body
       .querySelectorAll('[role="menu"]')
       .forEach((el) => el.getAnimations?.().forEach((animation) => animation.finish()));
+    if (pendingOutro) await pendingOutro;
+    pendingOutro = undefined;
     if (app) await unmount(app);
     app = undefined;
     target.remove();
@@ -60,6 +74,7 @@ describe('Menu animations', () => {
     if (origOffsetHeight) {
       Object.defineProperty(HTMLElement.prototype, 'offsetHeight', origOffsetHeight);
     }
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -134,17 +149,18 @@ describe('Menu animations', () => {
     mountMenu();
     await Promise.resolve();
 
-    const closing = unmount(app!, { outro: true });
+    pendingOutro = unmount(app!, { outro: true });
     app = undefined;
     flushSync();
-    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 15));
 
     const outroPanel = document.body.querySelector<HTMLElement>('[role="menu"]');
     expect(outroPanel).not.toBeNull();
     expect(outroPanel!.inert).toBe(true);
     expect(outroPanel!.style.pointerEvents).toBe('none');
 
-    await closing;
+    await pendingOutro;
+    pendingOutro = undefined;
     expect(document.body.querySelector('[role="menu"]')).toBeNull();
   });
 
@@ -152,11 +168,29 @@ describe('Menu animations', () => {
     glassAppearance.setState({ mode: 'frosted', motion: false });
     mountMenu();
 
-    const closing = unmount(app!, { outro: true });
+    pendingOutro = unmount(app!, { outro: true });
     app = undefined;
     flushSync();
-    await closing;
 
     expect(document.body.querySelector('[role="menu"]')).toBeNull();
+    await pendingOutro;
+    pendingOutro = undefined;
+  });
+
+  it('clears closing state and pointer-events restrictions when introstart fires after outrostart', () => {
+    const { panel } = mountMenu();
+    const backdrop = panel.previousElementSibling as HTMLElement;
+
+    panel.dispatchEvent(new CustomEvent('outrostart'));
+    flushSync();
+    expect(panel.style.pointerEvents).toBe('none');
+    expect(backdrop.style.pointerEvents).toBe('none');
+
+    panel.dispatchEvent(new CustomEvent('introstart'));
+    flushSync();
+    expect(panel.style.pointerEvents).toBe('');
+    expect(backdrop.style.pointerEvents).toBe('');
+    expect(panel.classList.contains('pointer-events-none')).toBe(false);
+    expect(backdrop.classList.contains('pointer-events-none')).toBe(false);
   });
 });

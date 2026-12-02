@@ -1,108 +1,114 @@
 <script lang="ts">
+  import Modal from '@/components/Modal.svelte';
   import { readableStore } from '@/lib/reactivity.svelte';
   import { useDialogStore } from './dialogStore';
-  import type { DialogAction } from './types';
-  import { liquidGlass } from '@/desktop/glass';
+  import type { DialogAction, DialogItem } from './types';
   const store = readableStore(useDialogStore);
   const dialog = $derived($store.dialogs.at(-1));
-  let modal = $state<HTMLDialogElement>();
   let value = $state(''),
     problem = $state(''),
     pending = $state(false);
+  let lastDialogId: string | undefined;
   $effect(() => {
-    if (dialog) {
-      value = dialog.prompt?.defaultValue ?? '';
+    const current = dialog;
+    if (current && current.id !== lastDialogId) {
+      lastDialogId = current.id;
+      value = current.prompt?.defaultValue ?? '';
       problem = '';
-      if (modal && !modal.open) modal.showModal();
-    } else if (modal?.open) modal.close();
+      pending = false;
+    } else if (!current) {
+      lastDialogId = undefined;
+    }
   });
-  const close = (result?: unknown) => useDialogStore.getState().close(dialog?.id, result);
-  const helpers = $derived({ close, dialogId: dialog?.id ?? '' });
-  const actions = $derived(
-    dialog?.actions ??
-      [dialog?.secondaryAction, dialog?.primaryAction].filter(
-        (action): action is DialogAction | string => !!action,
-      ),
-  );
-  async function act(action: DialogAction | string) {
+  const close = (id: string, result?: unknown) => useDialogStore.getState().close(id, result);
+  const helpersFor = (item: DialogItem) => ({
+    close: (result?: unknown) => close(item.id, result),
+    dialogId: item.id,
+  });
+  const actionsFor = (item: DialogItem) =>
+    item.actions ??
+    [item.secondaryAction, item.primaryAction].filter(
+      (action): action is DialogAction | string => !!action,
+    );
+  async function act(item: DialogItem, action: DialogAction | string) {
     if (typeof action === 'string') {
-      close(true);
+      close(item.id, true);
       return;
     }
     pending = true;
     problem = '';
     try {
-      const result = await action.onClick?.(helpers);
-      if (result !== false) close(true);
+      const result = await action.onClick?.(helpersFor(item));
+      if (result !== false) close(item.id, true);
     } catch (error) {
       problem = String(error);
     } finally {
       pending = false;
     }
   }
-  function submit() {
-    const error = dialog?.prompt?.validate?.(value);
+  function submit(item: DialogItem) {
+    const error = item.prompt?.validate?.(value);
     if (error) problem = error;
-    else close(value);
+    else close(item.id, value);
   }
 </script>
 
-<dialog
-  bind:this={modal}
-  use:liquidGlass
-  class="dialog"
-  aria-label={dialog?.ariaLabel ?? (typeof dialog?.title === 'string' ? dialog.title : 'Dialog')}
-  oncancel={(event) => {
-    event.preventDefault();
-    if (dialog?.closeOnEscape !== false) close(null);
-  }}
-  onclick={(event) => {
-    if (event.target === modal && dialog?.closeOnBackdropClick !== false) close(null);
-  }}
-  onkeydown={() => {}}
->
-  {#if dialog}<div
+{#each $store.dialogs.slice(-1) as activeDialog (activeDialog.id)}
+  {@const helpers = helpersFor(activeDialog)}
+  {@const actions = actionsFor(activeDialog)}
+  <Modal
+    label={activeDialog.ariaLabel ??
+      (typeof activeDialog.title === 'string' ? activeDialog.title : 'Dialog')}
+    role={activeDialog.role ?? 'dialog'}
+    closeOnEscape={activeDialog.closeOnEscape !== false}
+    closeOnBackdropClick={activeDialog.closeOnBackdropClick !== false}
+    onClose={() => close(activeDialog.id, null)}
+    class={`dialog overflow-y-auto ${activeDialog.surfaceClassName ?? ''}`.trim()}
+  >
+    <div
       class="dialog-content"
-      style:max-width={typeof dialog.maxWidth === 'number'
-        ? `${dialog.maxWidth}px`
-        : dialog.maxWidth}
+      style:max-width={typeof activeDialog.maxWidth === 'number'
+        ? `${activeDialog.maxWidth}px`
+        : activeDialog.maxWidth}
     >
       <div class="section-heading">
         <h2>
-          {#if typeof dialog.title === 'function'}{@render dialog.title(
+          {#if typeof activeDialog.title === 'function'}{@render activeDialog.title(
               helpers,
-            )}{:else}{dialog.title}{/if}
+            )}{:else}{activeDialog.title}{/if}
         </h2>
-        {#if dialog.showCloseButton !== false}<button
+        {#if activeDialog.showCloseButton !== false}<button
             aria-label="Close dialog"
-            onclick={() => close(null)}>×</button
+            onclick={() => close(activeDialog.id, null)}>×</button
           >{/if}
       </div>
-      {#if typeof dialog.subtitle === 'function'}{@render dialog.subtitle(
+      {#if typeof activeDialog.subtitle === 'function'}{@render activeDialog.subtitle(
           helpers,
-        )}{:else if dialog.subtitle}<p class="muted">{dialog.subtitle}</p>{/if}
-      {#if dialog.component}{@render dialog.component(
+        )}{:else if activeDialog.subtitle}<p class="muted">{activeDialog.subtitle}</p>{/if}
+      {#if activeDialog.component}{@render activeDialog.component(
           helpers,
-        )}{:else if typeof dialog.content === 'function'}{@render dialog.content(
+        )}{:else if typeof activeDialog.content === 'function'}{@render activeDialog.content(
           helpers,
-        )}{:else if dialog.content}<p>{dialog.content}</p>{/if}
-      {#if dialog.prompt}<form
+        )}{:else if activeDialog.content}<p>{activeDialog.content}</p>{/if}
+      {#if activeDialog.prompt}<form
           onsubmit={(event) => {
             event.preventDefault();
-            submit();
+            submit(activeDialog);
           }}
         >
-          <p>{typeof dialog.prompt.message === 'string' ? dialog.prompt.message : ''}</p>
+          <p>{typeof activeDialog.prompt.message === 'string' ? activeDialog.prompt.message : ''}</p>
           <input
-            aria-label={dialog.prompt.placeholder ?? 'Your response'}
-            type={dialog.prompt.inputType ?? 'text'}
-            placeholder={dialog.prompt.placeholder}
+            aria-label={activeDialog.prompt.placeholder ?? 'Your response'}
+            type={activeDialog.prompt.inputType ?? 'text'}
+            placeholder={activeDialog.prompt.placeholder}
             bind:value
           />
           <div class="button-row">
-            <button type="button" class="secondary" onclick={() => close(null)}
-              >{dialog.prompt.cancelText ?? 'Cancel'}</button
-            ><button class="primary" type="submit">{dialog.prompt.confirmText ?? 'Confirm'}</button>
+            <button type="button" class="secondary" onclick={() => close(activeDialog.id, null)}
+              >{activeDialog.prompt.cancelText ?? 'Cancel'}</button
+            ><button class="primary" type="submit"
+              >{activeDialog.prompt.confirmText ?? 'Confirm'}</button
+            >
           </div>
         </form>{/if}
       {#if problem}<p class="error" role="alert">{problem}</p>{/if}
@@ -112,11 +118,12 @@
               ? 'primary'
               : 'secondary'}
             disabled={pending || (typeof action !== 'string' && action.disabled)}
-            onclick={() => act(action)}
+            onclick={() => act(activeDialog, action)}
             >{#if typeof action === 'string'}{action}{:else if typeof action.label === 'function'}{@render action.label(
                 helpers,
               )}{:else}{action.label}{/if}</button
           >{/each}
       </div>
-    </div>{/if}
-</dialog>
+    </div>
+  </Modal>
+{/each}

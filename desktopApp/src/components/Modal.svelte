@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
-  import { cubicIn, cubicOut } from 'svelte/easing';
+  import { cubicOut } from 'svelte/easing';
   import { fade, scale } from 'svelte/transition';
   import { portal } from '@/lib/portal';
+  import { readableStore } from '@/lib/reactivity.svelte';
   import { glassAppearance, liquidGlass } from '@/desktop/glass';
   let {
     label,
@@ -10,12 +11,18 @@
     class: className,
     children,
     glass = true,
+    role = 'dialog',
+    closeOnBackdropClick = true,
+    closeOnEscape = true,
   }: {
     label: string;
     onClose: () => void;
     class: string;
     children: Snippet;
     glass?: boolean;
+    role?: 'dialog' | 'alertdialog';
+    closeOnBackdropClick?: boolean;
+    closeOnEscape?: boolean;
   } = $props();
   function surface(node: HTMLElement, enabled: boolean) {
     let material = enabled ? liquidGlass(node) : undefined;
@@ -30,7 +37,8 @@
     };
   }
   let panel = $state<HTMLDivElement>();
-  const motion = glassAppearance.getState().motion;
+  const appearance = readableStore(glassAppearance);
+  const motion = $derived($appearance.motion);
   onMount(() => {
     const opener = document.activeElement as HTMLElement | null;
     const focusable = () =>
@@ -41,8 +49,9 @@
       ].filter((element) => !element.hidden);
     (focusable()[0] ?? panel)?.focus({ preventScroll: true });
     const key = (event: KeyboardEvent) => {
+      if (panel?.inert) return;
       if (document.querySelector('[role="menu"]')) return;
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && closeOnEscape) {
         event.preventDefault();
         event.stopPropagation();
         onClose();
@@ -77,18 +86,20 @@
   role="presentation"
 >
   <div
-    in:fade={{ duration: motion ? 180 : 0, easing: cubicOut }}
-    out:fade={{ duration: motion ? 150 : 0, easing: cubicIn }}
+    in:fade|global={{ duration: motion ? 180 : 0, easing: cubicOut }}
+    out:fade|global={{ duration: motion ? 180 : 0, easing: cubicOut }}
     class="absolute inset-0 bg-scrim"
     aria-hidden="true"
-    onpointerdown={onClose}
+    onpointerdown={() => {
+      if (closeOnBackdropClick) onClose();
+    }}
   ></div>
   <div
     bind:this={panel}
     use:surface={glass}
-    in:scale={{ start: 0.92, duration: motion ? 220 : 0, easing: cubicOut }}
-    out:scale={{ start: 0.95, duration: motion ? 150 : 0, easing: cubicIn }}
-    role="dialog"
+    in:scale|global={{ start: 0.92, duration: motion ? 220 : 0, easing: cubicOut }}
+    out:scale|global={{ start: 0.92, duration: motion ? 180 : 0, easing: cubicOut }}
+    {role}
     aria-modal="true"
     aria-label={label}
     tabindex="-1"

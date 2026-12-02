@@ -49,7 +49,9 @@
   --animate-shimmer: shimmer 1.6s ease-in-out infinite;
   --animate-matching: matching 1.4s ease-in-out infinite alternate;
   --animate-dialog-scale-in: dialog-scale-in 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-dialog-scale-out: dialog-scale-out 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
   --animate-dialog-fade-in: dialog-fade-in 0.18s ease-out;
+  --animate-dialog-fade-out: dialog-fade-out 0.18s ease-out forwards;
   --animate-spinner-ring: spinner-rotate 1.6s linear infinite;
   --animate-spinner-arc: spinner-dash 1.4s ease-in-out infinite;
 
@@ -95,12 +97,30 @@
       transform: scale(1);
     }
   }
+  @keyframes dialog-scale-out {
+    from {
+      opacity: 1;
+      transform: scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: scale(0.92);
+    }
+  }
   @keyframes dialog-fade-in {
     from {
       opacity: 0;
     }
     to {
       opacity: 1;
+    }
+  }
+  @keyframes dialog-fade-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
     }
   }
   /* One label melting into the next, as the quality switcher's text changes. */

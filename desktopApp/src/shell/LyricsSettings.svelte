@@ -36,7 +36,7 @@
 <Modal
   label="Lyric settings"
   {onClose}
-  class="flex max-h-[min(720px,calc(100vh-48px))] w-[min(520px,calc(100vw-32px))] animate-dialog-scale-in flex-col rounded-[14px] bg-page shadow-glass"
+  class="flex max-h-[min(720px,calc(100vh-48px))] w-[min(520px,calc(100vw-32px))] flex-col rounded-[14px] bg-page shadow-glass"
 >
   <header class="flex items-center justify-between px-5 pt-[18px] pb-2">
     <h2 class="type-title-2-emphasized">Lyrics</h2>

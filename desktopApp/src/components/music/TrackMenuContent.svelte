@@ -79,11 +79,9 @@
     device = readableStore(useDeviceLibrary),
     pinnedPlaylists = readableStore(usePinnedPlaylists),
     signedIn = useSignedIn();
-  const status = useLikeStatus(() =>
-      track.videoId.startsWith('bcsrc:') || track.videoId.startsWith('bclocal:')
-        ? null
-        : track.videoId,
-    ),
+  const isCurrent = $derived($player.nowPlaying?.videoId === track.videoId),
+    isLocal = $derived(track.videoId.startsWith('bcsrc:') || track.videoId.startsWith('bclocal:'));
+  const status = useLikeStatus(() => (isLocal ? null : track.videoId)),
     setLiked = useSetLiked(),
     setDisliked = useSetDisliked(),
     options = usePlaylistOptions(
@@ -100,8 +98,6 @@
       $pinnedPlaylists.pinned,
     ),
   );
-  const isCurrent = $derived($player.nowPlaying?.videoId === track.videoId),
-    isLocal = $derived(track.videoId.startsWith('bcsrc:') || track.videoId.startsWith('bclocal:'));
   const canRevert = $derived($player.nowPlaying?.stream?.mode === 'addon'),
     canUpgrade = $derived(
       qualityUpgradeSources($sources.sources, $player.nowPlaying?.stream).length > 0,

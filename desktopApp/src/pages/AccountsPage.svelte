@@ -504,7 +504,7 @@
         ? 'ListenBrainz token'
         : 'Last.fm login'}
     onClose={close}
-    class={`relative w-full ${modal === 'channels' ? 'max-w-[320px]' : 'max-w-[300px]'} overflow-hidden rounded-[22px] border border-divider bg-thick-material text-primary shadow-glass animate-dialog-scale-in`}
+    class={`relative w-full ${modal === 'channels' ? 'max-w-[320px]' : 'max-w-[300px]'} overflow-hidden rounded-[22px] border border-divider bg-thick-material text-primary shadow-glass`}
   >
     {#if modal === 'channels'}
       <div class="px-5 pt-[22px] pb-3.5 text-center">

@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { cubicIn, cubicOut } from 'svelte/easing';
+  import { cubicOut } from 'svelte/easing';
   import { fade, scale } from 'svelte/transition';
   import { X } from 'lucide-svelte';
+  import { readableStore } from '@/lib/reactivity.svelte';
   import { glassAppearance, liquidGlass } from './glass';
 
   let {
@@ -17,7 +18,8 @@
 
   let surfaceEl = $state<HTMLDivElement>();
   let closeBtn = $state<HTMLButtonElement>();
-  const motion = glassAppearance.getState().motion;
+  const appearance = readableStore(glassAppearance);
+  const motion = $derived($appearance.motion);
 
   $effect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -27,6 +29,7 @@
 
   function handleKeyDown(event: KeyboardEvent) {
     if (event.key === 'Escape') {
+      if (surfaceEl?.inert) return;
       event.stopPropagation();
       onClose();
     }
@@ -55,8 +58,8 @@
   onkeydown={handleKeyDown}
 >
   <div
-    in:fade={{ duration: motion ? 180 : 0, easing: cubicOut }}
-    out:fade={{ duration: motion ? 150 : 0, easing: cubicIn }}
+    in:fade|global={{ duration: motion ? 180 : 0, easing: cubicOut }}
+    out:fade|global={{ duration: motion ? 180 : 0, easing: cubicOut }}
     class="desktop-player-overlay-scrim"
     aria-hidden="true"
     onmousedown={onClose}
@@ -64,8 +67,8 @@
   <div
     bind:this={surfaceEl}
     use:liquidGlass
-    in:scale={{ start: 0.92, duration: motion ? 220 : 0, easing: cubicOut }}
-    out:scale={{ start: 0.95, duration: motion ? 150 : 0, easing: cubicIn }}
+    in:scale|global={{ start: 0.92, duration: motion ? 220 : 0, easing: cubicOut }}
+    out:scale|global={{ start: 0.92, duration: motion ? 180 : 0, easing: cubicOut }}
     class="desktop-player-overlay-surface"
     role="dialog"
     aria-modal="true"

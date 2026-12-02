@@ -14,12 +14,23 @@ import {
 } from '@/desktop/sources';
 import type { Track } from '@/data/music/types';
 
+const playlistOptionsEnabledCalls = vi.hoisted(() => [] as boolean[]);
+
 vi.mock('@/data/music/queries', () => ({
   useSignedIn: () => ({ current: false }),
-  useLikeStatus: () => ({ data: 'INDIFFERENT', isPending: false }),
+  useLikeStatus: (input: unknown) => {
+    if (typeof input === 'function') input();
+    return { data: 'INDIFFERENT', isPending: false };
+  },
   useSetLiked: () => ({ mutate: vi.fn() }),
   useSetDisliked: () => ({ mutate: vi.fn() }),
-  usePlaylistOptions: () => ({ data: [] }),
+  usePlaylistOptions: (videoId: unknown, enabled: unknown) => {
+    if (typeof videoId === 'function') videoId();
+    if (typeof enabled === 'function') {
+      playlistOptionsEnabledCalls.push(Boolean(enabled()));
+    }
+    return { data: [] };
+  },
   useAddToPlaylist: () => ({ mutate: vi.fn() }),
 }));
 vi.mock('@/desktop/musicVersions', () => ({ counterpartVersion: async () => null }));
@@ -53,6 +64,7 @@ const reload = vi.fn(),
 
 beforeEach(() => {
   vi.clearAllMocks();
+  playlistOptionsEnabledCalls.length = 0;
   playbackStreams.clear();
   setOriginalBypassed(track.videoId, false);
   useSources.setState({ ready: true, sources: [source, { ...source, id: 'current' }] });
@@ -288,4 +300,23 @@ it('shows Play Now, Play Next, and Remove from Queue for a history track in the 
 
   action('Play Now')!.click();
   expect(jumpTo).toHaveBeenCalledWith(0);
+});
+
+it('evaluates playlist options enabled getter synchronously during mount without TDZ errors', async () => {
+  render(track);
+  expect(playlistOptionsEnabledCalls).toEqual([true]);
+
+  playlistOptionsEnabledCalls.length = 0;
+  await unmount(app!);
+  app = undefined;
+
+  render({ ...track, videoId: 'bclocal:song-1' });
+  expect(playlistOptionsEnabledCalls).toEqual([false]);
+
+  playlistOptionsEnabledCalls.length = 0;
+  await unmount(app!);
+  app = undefined;
+
+  render({ ...track, videoId: 'bcsrc:addon:song-2' });
+  expect(playlistOptionsEnabledCalls).toEqual([false]);
 });

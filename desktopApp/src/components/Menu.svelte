@@ -252,6 +252,11 @@
       duration: glassAppearance.getState().motion ? 110 : 0,
       easing: cubicIn,
     }}
+    onintrostart={() => {
+      closing = false;
+      if (panel) panel.style.pointerEvents = '';
+      if (backdrop) backdrop.style.pointerEvents = '';
+    }}
     onoutrostart={() => {
       clearTimeout(settleTimer);
       settleTimer = 0;

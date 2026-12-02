@@ -39,7 +39,7 @@
 <Modal
   label="Software Update"
   onClose={closeUpdateDialog}
-  class="w-full max-w-lg rounded-2xl border border-white/12 bg-[rgb(24_24_28/0.94)] p-5 text-primary shadow-2xl backdrop-blur-2xl animate-dialog-scale-in"
+  class="w-full max-w-lg rounded-2xl border border-white/12 bg-[rgb(24_24_28/0.94)] p-5 text-primary shadow-2xl backdrop-blur-2xl"
 >
   <div class="mb-4 flex items-center justify-between gap-3">
     <div class="flex items-center gap-2.5">

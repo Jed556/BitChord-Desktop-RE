@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { cubicIn, cubicOut } from 'svelte/easing';
+  import { cubicOut } from 'svelte/easing';
   import { fade, scale } from 'svelte/transition';
   import { normalizationGain } from './audioEffects';
   import { matchingPreset } from './equalizer';
@@ -18,9 +18,10 @@
   const platformStore = readableStore(usePlatformStatus);
   const playerStore = readableStore(usePlayer);
   const deviceLibraryStore = readableStore(useDeviceLibrary);
+  const appearance = readableStore(glassAppearance);
 
   const p = $derived($preferencesStore.values);
-  const motion = glassAppearance.getState().motion;
+  const motion = $derived($appearance.motion);
   const platform = $derived($platformStore.status);
   const nowPlaying = $derived($playerStore.nowPlaying);
   const playing = $derived(
@@ -444,8 +445,8 @@
   role="presentation"
 >
   <div
-    in:fade={{ duration: motion ? 180 : 0, easing: cubicOut }}
-    out:fade={{ duration: motion ? 150 : 0, easing: cubicIn }}
+    in:fade|global={{ duration: motion ? 180 : 0, easing: cubicOut }}
+    out:fade|global={{ duration: motion ? 180 : 0, easing: cubicOut }}
     class="absolute inset-0 bg-black/40"
     aria-hidden="true"
     onclick={onClose}
@@ -456,8 +457,8 @@
     aria-label="Audio Pipeline"
     tabindex="-1"
     use:liquidGlass
-    in:scale={{ start: 0.92, duration: motion ? 220 : 0, easing: cubicOut }}
-    out:scale={{ start: 0.95, duration: motion ? 150 : 0, easing: cubicIn }}
+    in:scale|global={{ start: 0.92, duration: motion ? 220 : 0, easing: cubicOut }}
+    out:scale|global={{ start: 0.92, duration: motion ? 180 : 0, easing: cubicOut }}
     class="relative flex w-[320px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-[14px] text-white shadow-[inset_0_0_0_0.5px_rgb(255_255_255/0.14),0_20px_60px_rgb(0_0_0/0.55)] select-none bg-[#121212]/90 backdrop-blur-[28px] backdrop-saturate-[1.8]"
   >
     <div class="flex flex-col items-center px-4 py-[19px] text-center">
