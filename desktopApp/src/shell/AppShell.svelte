@@ -81,7 +81,6 @@
         startHistoryReporting(),
         startLivePresence(),
       );
-      void initUpdates();
     }
     void loadStartupResources(
       desktop
@@ -91,6 +90,7 @@
               label: 'Loading settings and sources',
               run: async () => {
                 await initDesktopPreferences();
+                void initUpdates();
                 await initSources();
               },
             },

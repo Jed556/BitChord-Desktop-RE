@@ -2,6 +2,7 @@ import { createStore as create } from 'zustand/vanilla';
 import { Channel } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { desktop, invoke, nativeJson } from '@/desktop/api';
+import { preferences, useDesktopPreferences, updateIntervals } from '@/desktop/preferences';
 import { version as fallbackVersion } from '../../../package.json';
 import type {
   GitAsset,
@@ -53,6 +54,57 @@ export interface UpdateStoreState {
 }
 
 let initialized = false;
+let fetchedReleases: GitRelease[] | null = null;
+const lastCheckKey = 'bitchord:last-update-check';
+
+function applyReleaseSelection(manual: boolean, announce: boolean) {
+  const state = useUpdates.getState();
+  const selection = selectLatestRelease(
+    fetchedReleases ?? [],
+    state.currentVersion,
+    preferences().includeBetaUpdates,
+  );
+  const release = selection.latestRelease;
+  useUpdates.setState({
+    ...selection,
+    latestVersion: release?.version ?? state.currentVersion,
+    downloaded: !!release && preparedTag === release.tagName && !!preparedPackage?.downloaded,
+    dialogOpen: state.dialogOpen || (announce && selection.updateAvailable),
+    statusMessage: manual && !selection.updateAvailable ? 'You are on the latest version.' : null,
+  });
+  return selection;
+}
+
+function scheduleAutomaticChecks() {
+  let timer: ReturnType<typeof setTimeout>;
+  function schedule(launch: boolean) {
+    clearTimeout(timer);
+    const { autoCheckUpdates, updateFrequency } = preferences();
+    if (!autoCheckUpdates) return;
+    const interval = updateIntervals[updateFrequency];
+    if (!interval) {
+      if (launch) void checkForUpdates();
+      return;
+    }
+    const elapsed = Date.now() - Number(localStorage.getItem(lastCheckKey));
+    const delay = Math.max(0, interval - Math.max(0, elapsed || 0));
+    function checkAndScheduleNext() {
+      timer = setTimeout(checkAndScheduleNext, interval);
+      void checkForUpdates();
+    }
+    timer = setTimeout(checkAndScheduleNext, delay);
+  }
+  useDesktopPreferences.subscribe(({ values }, previous) => {
+    if (values.includeBetaUpdates !== previous.values.includeBetaUpdates && fetchedReleases)
+      applyReleaseSelection(false, false);
+    if (
+      values.autoCheckUpdates !== previous.values.autoCheckUpdates ||
+      values.updateFrequency !== previous.values.updateFrequency
+    )
+      schedule(false);
+  });
+  schedule(true);
+}
 let preparedTag: string | null = null;
 let preparedPackage: PreparedUpdate | null = null;
 
@@ -128,10 +180,10 @@ export async function initUpdates(): Promise<void> {
     // Ignore resume errors on startup.
   }
 
-  void checkForUpdates(false);
+  scheduleAutomaticChecks();
 }
 
-export async function checkForUpdates(manual = false): Promise<UpdateCheckResult> {
+export async function checkForUpdates(manual = false, announce = true): Promise<UpdateCheckResult> {
   const state = useUpdates.getState();
   if (!hasTauriRuntime()) {
     return { updateAvailable: false, currentVersion: state.currentVersion };
@@ -158,37 +210,19 @@ export async function checkForUpdates(manual = false): Promise<UpdateCheckResult
       throw new Error('Invalid release format returned by GitHub API');
     }
 
-    const releases = mapGitHubReleases(rawList);
-    const { updateAvailable, latestRelease } = selectLatestRelease(releases, state.currentVersion);
-
-    if (latestRelease) {
-      const downloaded =
-        preparedTag === latestRelease.tagName && Boolean(preparedPackage?.downloaded);
-      useUpdates.setState({
-        updateAvailable,
-        latestRelease,
-        latestVersion: latestRelease.version,
-        downloaded,
-        dialogOpen: updateAvailable ? true : state.dialogOpen,
-        statusMessage: !updateAvailable && manual ? 'You are on the latest version.' : null,
-      });
-      return {
-        updateAvailable,
-        currentVersion: state.currentVersion,
-        latestVersion: latestRelease.version,
-        latestRelease,
-      };
-    }
-
-    useUpdates.setState({
-      updateAvailable: false,
-      statusMessage: manual ? 'You are on the latest version.' : null,
-    });
-    return { updateAvailable: false, currentVersion: state.currentVersion };
+    fetchedReleases = mapGitHubReleases(rawList);
+    localStorage.setItem(lastCheckKey, String(Date.now()));
+    const { updateAvailable, latestRelease } = applyReleaseSelection(manual, announce);
+    return {
+      updateAvailable,
+      currentVersion: state.currentVersion,
+      latestVersion: latestRelease?.version,
+      latestRelease: latestRelease ?? undefined,
+    };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     useUpdates.setState({ error: message });
-    if (manual) {
+    if (manual && announce) {
       useUpdates.setState({ dialogOpen: true });
     }
     return {
@@ -203,7 +237,14 @@ export async function checkForUpdates(manual = false): Promise<UpdateCheckResult
 
 export async function downloadAndInstallUpdate(): Promise<void> {
   const state = useUpdates.getState();
-  if (!hasTauriRuntime() || !state.latestRelease || state.preparing || state.applying) return;
+  if (
+    !hasTauriRuntime() ||
+    !state.updateAvailable ||
+    !state.latestRelease ||
+    state.preparing ||
+    state.applying
+  )
+    return;
 
   const tagName = state.latestRelease.tagName;
   useUpdates.setState({
@@ -249,6 +290,7 @@ export async function downloadAndInstallUpdate(): Promise<void> {
 
 export function openUpdateDialog(): void {
   useUpdates.setState({ dialogOpen: true });
+  if (!fetchedReleases) void checkForUpdates(true, false);
 }
 
 export function closeUpdateDialog(): void {

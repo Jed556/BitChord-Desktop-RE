@@ -76,6 +76,12 @@ export interface SettingsContext {
   automix: ReturnType<typeof useAutomixSettings.getState>;
   folders: string[];
   usage: StorageUsage | null;
+  updates?: {
+    status: string;
+    checking: boolean;
+    check: () => void;
+    read: () => void;
+  };
   supportsAtmos: boolean;
   t: (key: string, fallback?: string) => string;
   u: (title: string) => string;
@@ -1000,6 +1006,29 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
       ],
     },
   ];
+  if (context.updates) {
+    const { status, checking, check, read } = context.updates;
+    sections.push({
+      id: 'updates',
+      title: 'Updates',
+      rows: [
+        { id: 'check_updates', title: checking ? 'Checking for updates…' : 'Check for updates', detail: status, action: check },
+        { id: 'release_notes', title: 'Release notes', action: read },
+        { id: 'include_beta', title: 'Include beta releases', control: bool('includeBetaUpdates', 'Include beta releases') },
+        { id: 'auto_check_updates', title: 'Check automatically', control: bool('autoCheckUpdates', 'Check automatically') },
+        {
+          id: 'update_frequency', title: 'Check frequency', show: p.autoCheckUpdates,
+          control: choice('Check frequency', p.updateFrequency, [
+            { value: 'launch', label: 'On launch' },
+            { value: 'tenMinutes', label: 'Every 10 minutes' },
+            { value: 'hourly', label: 'Hourly' },
+            { value: 'daily', label: 'Daily' },
+            { value: 'weekly', label: 'Weekly' },
+          ], updateFrequency => change({ updateFrequency })),
+        },
+      ],
+    });
+  }
   const subrows = new Set([
     'download_wifi_only',
     'export_compatible_downloads',

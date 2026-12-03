@@ -52,6 +52,21 @@ function context(): SettingsContext {
 const visible = (ctx: SettingsContext, query = '') =>
   filterSettings(settingsSections(ctx), query).flatMap((s) => s.rows);
 describe('desktop settings visibility and actions', () => {
+  it('defaults to stable releases and launch checks while keeping manual actions available', () => {
+    const ctx = context();
+    ctx.updates = { status: 'Installed', checking: false, check: vi.fn(), read: vi.fn() };
+    const rows = visible(ctx);
+    expect(rows.find(row => row.id === 'include_beta')?.control).toMatchObject({ checked: false });
+    expect(rows.find(row => row.id === 'auto_check_updates')?.control).toMatchObject({ checked: true });
+    expect(rows.find(row => row.id === 'update_frequency')?.control).toMatchObject({ value: 'launch' });
+    ctx.p.autoCheckUpdates = false;
+    expect(visible(ctx).some(row => row.id === 'update_frequency')).toBe(false);
+    visible(ctx).find(row => row.id === 'check_updates')?.action?.();
+    visible(ctx).find(row => row.id === 'release_notes')?.action?.();
+    expect(ctx.updates.check).toHaveBeenCalledOnce();
+    expect(ctx.updates.read).toHaveBeenCalledOnce();
+  });
+
   it('offers both tray behaviors in Miscellaneous and preserves the saved close choice', () => {
     const ctx = context();
     const rows = settingsSections(ctx).find((section) => section.id === 'miscellaneous')!.rows;

@@ -37,6 +37,8 @@
   import { readableStore } from '@/lib/reactivity.svelte';
   import { useI18n } from '@/desktop/i18n';
   import { desktop, invoke } from '@/desktop/api';
+  import { checkForUpdates, openUpdateDialog, useUpdates } from '@/desktop/updates/updateStore';
+  const updates = readableStore(useUpdates);
   const prefs = readableStore(useDesktopPreferences),
     platform = readableStore(usePlatformStatus),
     player = readableStore(usePlayer),
@@ -111,6 +113,12 @@
       automix: $automix,
       folders: $device.folders,
       usage,
+      updates: desktop ? {
+        status: $updates.statusMessage || ($updates.updateAvailable ? `Available · v${$updates.latestVersion}` : `Installed · v${$updates.currentVersion}`),
+        checking: $updates.checking,
+        check: () => void checkForUpdates(true),
+        read: openUpdateDialog,
+      } : undefined,
       supportsAtmos,
       t: i18n.t,
       u: i18n.u,

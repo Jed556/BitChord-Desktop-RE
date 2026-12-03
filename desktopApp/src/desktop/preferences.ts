@@ -4,7 +4,17 @@ import { desktop, invoke, readStore, writeStore } from './api';
 
 export type StreamingQuality = 'LOSSLESS' | 'HIGH' | 'MEDIUM' | 'LOW';
 export type WindowBackdrop = 'OFF' | 'MICA' | 'ACRYLIC';
+export const updateIntervals = {
+  launch: 0,
+  tenMinutes: 600_000,
+  hourly: 3_600_000,
+  daily: 86_400_000,
+  weekly: 604_800_000,
+} as const;
 export interface DesktopPreferences {
+  autoCheckUpdates: boolean;
+  includeBetaUpdates: boolean;
+  updateFrequency: keyof typeof updateIntervals;
   outputDeviceId: string;
   outputDeviceName: string;
   wifiQuality: StreamingQuality;
@@ -72,6 +82,9 @@ export interface DesktopPreferences {
   smartVersionAlignment: boolean;
 }
 export const DEFAULT_PREFERENCES: DesktopPreferences = {
+  autoCheckUpdates: true,
+  includeBetaUpdates: false,
+  updateFrequency: 'launch',
   outputDeviceId: 'default',
   outputDeviceName: '',
   wifiQuality: 'LOSSLESS',
@@ -159,6 +172,7 @@ export function validatePreferences(value: unknown): DesktopPreferences {
     if (typeof fallback === 'string' && typeof item === 'string' && item.length < 4096)
       Object.assign(result, { [key]: item });
   }
+  if (!Object.hasOwn(updateIntervals, result.updateFrequency)) result.updateFrequency = 'launch';
   for (const key of ['wifiQuality', 'cellularQuality'] as const)
     if (!['LOSSLESS', 'HIGH', 'MEDIUM', 'LOW'].includes(result[key])) result[key] = 'LOSSLESS';
   if (!['STANDARD', 'HIGH', 'LOSSLESS'].includes(result.downloadQuality))

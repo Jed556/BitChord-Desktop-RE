@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   compareVersions,
-  parseChangelog,
   selectLatestRelease,
   stripTagPrefix,
 } from '@/desktop/updates/versionUtils';
+import { renderReleaseNotes } from '@/desktop/updates/releaseNotes';
 import type { GitRelease } from '@/desktop/updates/types';
 
 function makeRelease(
@@ -57,8 +57,19 @@ describe('desktop updater version selection', () => {
     expect(betaResult.latestRelease?.tagName).toBe('desktop-v1.9.2-beta');
   });
 
-  it('parses release notes without the prepared marker or downloads footer', () => {
-    const lines = parseChangelog(makeRelease('desktop-v1.9.2').body);
-    expect(lines).toEqual(["### ✨ What's New", '- Added feature']);
+  it('honors an explicit channel on stable and beta installations', () => {
+    const beta = makeRelease('desktop-v2.0.0-beta', { prerelease: true });
+    expect(selectLatestRelease([beta], '1.9.1', true).latestRelease).toBe(beta);
+    expect(selectLatestRelease([beta], '1.9.1-beta', false).latestRelease).toBeNull();
+  });
+
+  it('renders full release notes including the downloads section and escapes raw HTML', () => {
+    const html = renderReleaseNotes(
+      makeRelease('desktop-v1.9.2').body + '\n\n<script>test</script>',
+    );
+    expect(html).toContain('<li>Added feature</li>');
+    expect(html).toContain('Downloads &amp; Installation');
+    expect(html).not.toContain('release-prepared');
+    expect(html).not.toContain('<script>');
   });
 });

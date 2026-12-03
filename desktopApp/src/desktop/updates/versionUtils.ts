@@ -17,7 +17,13 @@ function parseSemver(input: string): ParsedSemver {
   const dash = clean.indexOf('-');
   const coreStr = dash === -1 ? clean : clean.slice(0, dash);
   const parts = coreStr.split('.').map((part) => Number.parseInt(part, 10) || 0);
-  const pre = dash === -1 ? [] : clean.slice(dash + 1).split('.').filter(Boolean);
+  const pre =
+    dash === -1
+      ? []
+      : clean
+          .slice(dash + 1)
+          .split('.')
+          .filter(Boolean);
   return {
     core: [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0],
     pre,
@@ -58,8 +64,8 @@ export function compareVersions(a: string, b: string): number {
 export function selectLatestRelease(
   releases: GitRelease[],
   currentVersion: string,
+  includePrerelease = stripTagPrefix(currentVersion).includes('-'),
 ): { updateAvailable: boolean; latestRelease: GitRelease | null } {
-  const includePrerelease = stripTagPrefix(currentVersion).includes('-');
   const candidates = releases
     .filter((release) => !release.draft && (includePrerelease || !release.prerelease))
     .sort((a, b) => compareVersions(b.version, a.version));
@@ -69,15 +75,4 @@ export function selectLatestRelease(
     updateAvailable: compareVersions(top.version, currentVersion) > 0,
     latestRelease: top,
   };
-}
-
-export function parseChangelog(body?: string | null): string[] {
-  if (!body) return [];
-  const cleaned = body.replace(/^<!--\s*release-prepared:[^>]*-->\s*/i, '');
-  const sections = cleaned.split(/\n---\s*\n/);
-  const changesBlock = sections[0] ?? cleaned;
-  return changesBlock
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.startsWith('- ') || line.startsWith('* ') || line.startsWith('### '));
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
   import ExternalLink from 'lucide-svelte/icons/external-link';
-  import Sparkles from 'lucide-svelte/icons/sparkles';
+  import { invoke } from '@/desktop/api';
   import X from 'lucide-svelte/icons/x';
   import Modal from '@/components/Modal.svelte';
   import { readableStore } from '@/lib/reactivity.svelte';
@@ -10,12 +10,22 @@
     openReleasePage,
     useUpdates,
   } from './updateStore';
-  import { parseChangelog } from './versionUtils';
+  import { renderReleaseNotes } from './releaseNotes';
 
   const updates = readableStore(useUpdates);
 
   const release = $derived($updates.latestRelease);
-  const changelogLines = $derived(parseChangelog(release?.body));
+  const notes = $derived(renderReleaseNotes(release?.body ?? ''));
+  function externalLinks(node: HTMLElement) {
+    const open = (event: MouseEvent) => {
+      const anchor = event.target instanceof Element && event.target.closest('a');
+      if (!anchor) return;
+      event.preventDefault();
+      void invoke('desktop_open_url', { url: anchor.href });
+    };
+    node.addEventListener('click', open);
+    return { destroy: () => node.removeEventListener('click', open) };
+  }
   const busy = $derived($updates.preparing || $updates.downloading || $updates.applying);
 
   const phaseLabel = $derived.by(() => {
@@ -37,113 +47,142 @@
 </script>
 
 <Modal
-  label="Software Update"
+  label="Release notes"
   onClose={closeUpdateDialog}
-  class="w-full max-w-lg rounded-2xl border border-white/12 bg-[rgb(24_24_28/0.94)] p-5 text-primary shadow-2xl backdrop-blur-2xl"
+  class="flex max-h-[min(80dvh,48rem)] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-divider bg-page text-primary shadow-2xl"
 >
-  <div class="mb-4 flex items-center justify-between gap-3">
-    <div class="flex items-center gap-2.5">
-      <div class="grid size-8 place-items-center rounded-full bg-emerald-500/15 text-emerald-400">
-        <Sparkles size={16} />
-      </div>
-      <div>
-        <h2 class="text-base font-semibold">Update available</h2>
-        <p class="text-xs text-secondary">
-          BitChord Desktop RE v{$updates.latestVersion} (current: v{$updates.currentVersion})
-        </p>
-      </div>
-    </div>
-    <button
-      class="grid size-8 place-items-center rounded-full bg-white/8 text-secondary hover:bg-white/14 hover:text-primary"
-      aria-label="Close update dialog"
-      title="Close"
-      onclick={closeUpdateDialog}
-    >
-      <X size={16} />
-    </button>
-  </div>
-
-  <div class="space-y-3">
-    <div class="rounded-xl bg-white/[0.05] px-3.5 py-2.5">
-      <div class="flex items-center gap-2">
-        <span class="text-sm font-semibold text-emerald-400">v{$updates.latestVersion}</span>
-        {#if release?.prerelease}
-          <span
-            class="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-amber-400 uppercase"
-          >
-            Beta
-          </span>
+  <header class="flex items-start justify-between gap-4 border-b border-divider px-6 py-4">
+    <div>
+      <h2 class="text-lg font-semibold">
+        {$updates.updateAvailable ? 'Update available' : 'Release notes'}
+      </h2>
+      <p class="mt-1 text-sm text-secondary">
+        {#if release}
+          {release.name}{release.name.includes(release.version) ? '' : ` · v${release.version}`}
+          {release.prerelease ? ' · Beta' : ''}
+          {#if $updates.updateAvailable}
+            · Installed v{$updates.currentVersion}{/if}
+        {:else}
+          BitChord Desktop RE
         {/if}
-        {#if $updates.downloaded}
-          <span
-            class="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-emerald-400 uppercase"
-          >
-            Ready
-          </span>
-        {/if}
-      </div>
-      <p class="mt-0.5 text-xs text-primary">{release?.name || `v${$updates.latestVersion}`}</p>
-      <p class="mt-0.5 text-xs text-secondary">
-        Signed native update package for this installation.
       </p>
     </div>
+    <button
+      aria-label="Close release notes"
+      class="rounded-full p-2 hover:bg-quinary"
+      onclick={closeUpdateDialog}><X size={16} /></button
+    >
+  </header>
 
-    {#if busy}
-      <div class="space-y-1.5 rounded-xl bg-white/[0.04] px-3.5 py-2.5">
-        <div class="flex items-center justify-between text-xs">
-          <span class="text-primary">{phaseLabel}</span>
-          <span class="tabular-nums text-secondary">{Math.round($updates.progress.progress)}%</span>
-        </div>
-        <div class="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-          <div
-            class="h-full rounded-full bg-emerald-400 transition-[width] duration-150"
-            style:width={`${Math.max(0, Math.min(100, $updates.progress.progress))}%`}
-          ></div>
-        </div>
-      </div>
-    {/if}
-
+  <div class="min-h-0 overflow-auto px-6 py-5">
     {#if $updates.error}
-      <p role="alert" class="rounded-xl bg-red-500/10 px-3.5 py-2 text-xs text-red-300">
-        {$updates.error}
-      </p>
+      <p role="alert" class="mb-3 text-sm text-red">{$updates.error}</p>
     {/if}
+    {#if notes}
+      <article class="notes" use:externalLinks>{@html notes}</article>
+    {:else if $updates.checking}
+      <p role="status" class="text-sm text-secondary">Loading release notes…</p>
+    {:else if !$updates.error}
+      <p class="text-sm text-secondary">No release notes are available.</p>
+    {/if}
+  </div>
 
-    {#if changelogLines.length}
-      <div class="max-h-56 space-y-1.5 overflow-y-auto rounded-xl bg-white/[0.04] p-3.5 text-xs">
-        {#each changelogLines as line}
-          {#if line.startsWith('### ')}
-            <h3 class="pt-1 font-semibold text-primary first:pt-0">{line.slice(4)}</h3>
-          {:else}
-            <p class="leading-relaxed text-secondary">{line.slice(2)}</p>
-          {/if}
-        {/each}
+  <footer class="border-t border-divider px-6 py-4">
+    {#if busy}
+      <div role="status" class="mb-3 text-sm">
+        {phaseLabel} · {Math.round($updates.progress.progress)}%
       </div>
+      <progress class="mb-3 w-full accent-key" max="100" value={$updates.progress.progress}
+      ></progress>
     {/if}
-  </div>
-
-  <div class="mt-4 flex flex-wrap items-center justify-between gap-2">
-    <button
-      class="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-secondary hover:bg-white/8 hover:text-primary"
-      onclick={() => void openReleasePage()}
-    >
-      <ExternalLink size={13} />
-      <span>View release notes</span>
-    </button>
-    <div class="ml-auto flex items-center gap-2">
+    <div class="flex flex-wrap items-center gap-3 text-sm">
       <button
-        class="rounded-full bg-white/10 px-3.5 py-1.5 text-xs font-medium text-primary hover:bg-white/15"
-        onclick={closeUpdateDialog}
+        class="mr-auto inline-flex items-center gap-1.5 text-secondary hover:text-primary"
+        onclick={() => void openReleasePage()}
       >
-        Remind me later
+        <ExternalLink size={14} /> Open on GitHub
       </button>
-      <button
-        class="rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-black hover:bg-white/90 disabled:opacity-50"
-        disabled={busy || !release}
-        onclick={() => void downloadAndInstallUpdate()}
+      <button class="rounded-lg bg-quinary px-3 py-2" onclick={closeUpdateDialog}
+        >{$updates.updateAvailable ? 'Remind me later' : 'Close'}</button
       >
-        {$updates.downloaded ? 'Install update' : 'Download & install'}
-      </button>
+      {#if $updates.updateAvailable}
+        <button
+          class="rounded-lg bg-primary px-4 py-2 font-semibold text-page disabled:opacity-50"
+          disabled={busy}
+          onclick={() => void downloadAndInstallUpdate()}
+        >
+          {$updates.downloaded ? 'Install update' : 'Download & install'}
+        </button>
+      {/if}
     </div>
-  </div>
+  </footer>
 </Modal>
+
+<style>
+  .notes {
+    font-size: 0.875rem;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .notes :global(:is(h1, h2, h3, h4)) {
+    font-weight: 650;
+    line-height: 1.35;
+    margin: 1.4em 0 0.45em;
+  }
+  .notes :global(h1) {
+    font-size: 1.35rem;
+  }
+  .notes :global(h2),
+  .notes :global(h3) {
+    font-size: 1.05rem;
+  }
+  .notes :global(p),
+  .notes :global(ul),
+  .notes :global(ol) {
+    margin-block: 0.5em;
+  }
+  .notes :global(ul) {
+    list-style: disc;
+    padding-inline-start: 1.5em;
+  }
+  .notes :global(ol) {
+    list-style: decimal;
+    padding-inline-start: 1.5em;
+  }
+  .notes :global(a) {
+    color: var(--keyColor);
+    text-decoration: underline;
+  }
+  .notes :global(table) {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+  }
+  .notes :global(:is(td, th)) {
+    padding: 0.45em 0.65em;
+    border: 1px solid var(--labelDivider);
+    text-align: start;
+  }
+  .notes :global(:is(th, code)) {
+    background: var(--systemQuinary);
+  }
+  .notes :global(pre) {
+    padding: 0.7em;
+    overflow: auto;
+    background: var(--systemQuinary);
+  }
+  .notes :global(blockquote) {
+    border-inline-start: 3px solid var(--labelDivider);
+    padding-inline-start: 0.9em;
+    color: var(--systemSecondary);
+  }
+  .notes :global(hr) {
+    margin-block: 1.25em;
+    border-color: var(--labelDivider);
+  }
+  .notes > :global(:first-child) {
+    margin-top: 0;
+  }
+</style>

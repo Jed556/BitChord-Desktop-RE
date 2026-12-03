@@ -1,6 +1,12 @@
 <script lang="ts">
   import paths from './icons/settingsIconPaths.json';
   const settingIcons: Record<string, keyof typeof paths> = {
+    updates: 'download',
+    check_updates: 'cached',
+    release_notes: 'notes',
+    include_beta: 'auto_awesome',
+    auto_check_updates: 'cached',
+    update_frequency: 'history',
     account_integrations: 'person',
     discord_presence: 'groups',
     youtube_premium_audio: 'auto_awesome',
