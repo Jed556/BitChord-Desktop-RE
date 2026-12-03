@@ -389,6 +389,11 @@ pub struct StartedOutput {
 }
 
 impl AudioOutput {
+    #[cfg(windows)]
+    pub(crate) fn has_session(&self) -> bool {
+        self.0.lock().is_ok_and(|current| current.is_some())
+    }
+
     fn start(&self, id: String, rate: u32) -> Result<StartedOutput, String> {
         if !(8000..=192000).contains(&rate) {
             return Err("Unsupported playback sample rate".into());
@@ -488,9 +493,12 @@ pub async fn desktop_audio_start(
 ) -> Result<StartedOutput, String> {
     super::verify_main(&window)?;
     let audio = audio.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || audio.start(device_id, sample_rate))
+    let started = tauri::async_runtime::spawn_blocking(move || audio.start(device_id, sample_rate))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())??;
+    #[cfg(windows)]
+    crate::memory::sync_webview_memory(&window);
+    Ok(started)
 }
 #[tauri::command]
 pub fn desktop_audio_write(
@@ -510,7 +518,10 @@ pub fn desktop_audio_stop(
     audio: tauri::State<'_, AudioOutput>,
 ) -> Result<(), String> {
     super::verify_main(&window)?;
-    audio.stop()
+    audio.stop()?;
+    #[cfg(windows)]
+    crate::memory::sync_webview_memory(&window);
+    Ok(())
 }
 #[tauri::command]
 pub fn desktop_audio_status(

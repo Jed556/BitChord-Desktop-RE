@@ -1,9 +1,9 @@
-import type { AnalyzeRequest, AnalyzeResponse } from './analysis.worker';
+import type { AnalyzeRequest, ModelRequest, AnalyzeResponse } from './workerProtocol';
 
 /** One analysis request owns its listeners and deadline, including cancellation. */
 export function requestAnalysis(
   worker: Worker,
-  input: AnalyzeRequest,
+  input: AnalyzeRequest | ModelRequest,
   transfer: Transferable[],
   progress: (message: string) => void,
   signal: AbortSignal,
@@ -12,6 +12,7 @@ export function requestAnalysis(
   return new Promise((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const cleanup = () => {
+      worker.terminate();
       clearTimeout(timer);
       worker.removeEventListener('message', message);
       worker.removeEventListener('error', error);
@@ -19,7 +20,6 @@ export function requestAnalysis(
     };
     const fail = (reason: unknown) => {
       cleanup();
-      worker.terminate();
       reject(reason);
     };
     const message = (event: MessageEvent<AnalyzeResponse>) => {
@@ -40,7 +40,10 @@ export function requestAnalysis(
     worker.addEventListener('message', message);
     worker.addEventListener('error', error);
     signal.addEventListener('abort', abort, { once: true });
-    timer = setTimeout(() => fail(new Error('AutoMix analysis timed out; using crossfade')), timeoutMs);
+    timer = setTimeout(
+      () => fail(new Error('AutoMix analysis timed out; using crossfade')),
+      timeoutMs,
+    );
     try {
       worker.postMessage(input, transfer);
     } catch (reason) {

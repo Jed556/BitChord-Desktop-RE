@@ -142,7 +142,7 @@ describe('local Discord activity', () => {
     );
     expect(activity.buttons).toHaveLength(1);
     expect(activity.buttons?.[0]?.url).toBe('https://github.com/Jed556/BitChord-Desktop-RE');
-    expect(activity.buttons?.[0]?.label).toBe('BitChord Desktop');
+    expect(activity.buttons?.[0]?.label).toBe('BitChord Desktop RE');
     expect(activity.assets.large_text).toBe('FLAC · 24-bit · 96 kHz');
   });
   it('resolves artist and album placeholders and migrates saved templates', () => {
@@ -150,11 +150,11 @@ describe('local Discord activity', () => {
       options: { button1Text: '{song_name}', button2Text: 'Visit BitChord' },
     });
     expect(options.button1Text).toBe('{song}');
-    expect(options.button2Text).toBe('BitChord Desktop');
+    expect(options.button2Text).toBe('BitChord Desktop RE');
     const activity = nativeActivity(song, { ...options, button1Text: '{artist} / {album}' });
     expect(activity.buttons?.[0]?.label).toBe('Test Artist / Test Album');
     expect(nativeActivity(song, { ...options, button2Text: '' }).buttons?.[1]?.label).toBe(
-      'BitChord Desktop',
+      'BitChord Desktop RE',
     );
   });
   it('honors hidden buttons and does not invent a countdown for live streams', () => {

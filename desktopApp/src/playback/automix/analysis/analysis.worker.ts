@@ -11,123 +11,29 @@ import Essentia from 'essentia.js/dist/essentia.js-core.es.js';
 import { fitGrid, normalizeTempo, findDownbeat } from './beatgrid';
 import { energyCurve, detectIntroOutro } from './energy';
 import { toCamelot } from './camelot';
-import {
-  configureModelThreads,
-  releaseBeatSession,
-  releaseVocalSession,
-  trackBeats,
-  vocalCurve,
-  VOCAL_FPS,
-  type ModelGrid,
-} from './models';
-import type { BeatSide, LocalGrid, VocalWindow } from './types';
-import { buildMixWaveform, type MixWaveform } from './waveform';
-
-export interface AnalyzeRequest {
-  type: 'analyze';
-  beatModel?: import('../settings').BeatModel;
-  threads?: number;
-  fileKey: string;
-  /** Mono, 44.1 kHz: essentia's key, energy and fallback rhythm. */
-  samples: Float32Array;
-  sampleRate: number;
-  /** BitChord: mono 22,050 Hz windows for Beat This! (the opening and the end). */
-  beatWindows?: { offsetSec: number; pcm: Float32Array }[];
-  /** BitChord: stereo 44.1 kHz windows for the vocal mask. */
-  vocalWindows?: { offsetSec: number; left: Float32Array; right: Float32Array }[];
-}
-
-export interface AnalyzeResponse {
-  type: 'result' | 'error' | 'progress';
-  fileKey: string;
-  message?: string;
-  result?: {
-    bpm: number | null;
-    beatIntervalSec: number | null;
-    firstDownbeatSec: number | null;
-    gridConfidence: number;
-    camelot: { num: number; letter: 'A' | 'B' } | null;
-    keyName: string | null;
-    keyConfidence: number;
-    energy: number;
-    energyCurve: number[];
-    waveform?: MixWaveform;
-    introEndSec: number | null;
-    outroStartSec: number | null;
-    tailGrid: LocalGrid | null;
-    headBeats: BeatSide | null;
-    tailBeats: BeatSide | null;
-    vocals: VocalWindow[];
-  };
-}
+import type { LocalGrid } from './types';
+import { buildMixWaveform } from './waveform';
+import type { AnalyzeRequest, AnalyzeResponse } from './workerProtocol';
 
 const ready = new Promise<void>((resolve) => {
   if (EssentiaWASM.calledRun) resolve();
   else EssentiaWASM.onRuntimeInitialized = () => resolve();
 });
 
-let essentia: Essentia | null = null;
-
-self.onmessage = async (ev: MessageEvent<AnalyzeRequest>) => {
-  const { fileKey, sampleRate, beatWindows = [], vocalWindows = [] } = ev.data;
-  let samples: Float32Array | null = ev.data.samples;
-  // The event otherwise retains the entire track through every awaited model inference.
-  ev.data.samples = new Float32Array(0);
+self.onmessage = async ({ data }: MessageEvent<AnalyzeRequest>) => {
+  const { fileKey, sampleRate, samples } = data;
   try {
-    const progress = (message: string) =>
-      postMessage({ type: 'progress', fileKey, message } satisfies AnalyzeResponse);
-    progress('starting analysis engine');
-    const threads = await configureModelThreads(ev.data.threads ?? 1);
     await ready;
-    progress('measuring tempo and key');
-    essentia ??= new Essentia(EssentiaWASM);
-    const result = analyze(essentia, samples, sampleRate)!;
+    postMessage({
+      type: 'progress',
+      fileKey,
+      message: 'measuring tempo and key',
+    } satisfies AnalyzeResponse);
+    const result = analyze(new Essentia(EssentiaWASM), samples, sampleRate);
     result.waveform = buildMixWaveform(samples, sampleRate);
-    samples = null;
-
-    // BitChord: the phone's models. Beat This! replaces essentia's grids
-    // wherever it finds one; essentia's stay as the fallback.
-    // one at a time: a single wasm session runs one inference at once
-    progress(`analysing beat grid · ${threads} threads`);
-    const grids: (ModelGrid | null)[] = [];
-    const beatWindowCount = beatWindows.length;
-    while (beatWindows.length) {
-      const w = beatWindows.shift()!;
-      if (grids.length < 2)
-        grids.push(await trackBeats(w.pcm, w.offsetSec, ev.data.beatModel).catch(() => null));
-    }
-    const [head = null, tail = null] = grids;
-    result.headBeats = head ? beatSide(head) : null;
-    result.tailBeats = tail ? beatSide(tail) : beatWindowCount === 1 ? result.headBeats : null;
-    if (result.headBeats) {
-      const g = localGrid(result.headBeats);
-      Object.assign(result, {
-        bpm: g.bpm,
-        beatIntervalSec: g.beatIntervalSec,
-        firstDownbeatSec: g.firstDownbeatSec,
-        gridConfidence: g.gridConfidence,
-      });
-    }
-    if (result.tailBeats) result.tailGrid = localGrid(result.tailBeats);
-    await releaseBeatSession?.();
-
-    const vocalWindowCount = vocalWindows.length;
-    for (let index = 0; vocalWindows.length; index++) {
-      const w = vocalWindows.shift()!;
-      progress(`analysing vocals · window ${index + 1}/${vocalWindowCount}`);
-      const curve = await vocalCurve(w.left, w.right).catch(() => null);
-      if (curve)
-        result.vocals.push({ startSec: w.offsetSec, fps: VOCAL_FPS, curve: Array.from(curve) });
-    }
-    await releaseVocalSession?.();
     postMessage({ type: 'result', fileKey, result } satisfies AnalyzeResponse);
   } catch (e) {
     postMessage({ type: 'error', fileKey, message: String(e) } satisfies AnalyzeResponse);
-  } finally {
-    samples = null;
-    beatWindows.length = 0;
-    vocalWindows.length = 0;
-    await Promise.allSettled([releaseBeatSession?.(), releaseVocalSession?.()]);
   }
 };
 
@@ -135,7 +41,7 @@ function analyze(
   ess: Essentia,
   samples: Float32Array,
   sampleRate: number,
-): AnalyzeResponse['result'] {
+): NonNullable<AnalyzeResponse['result']> {
   const durationSec = samples.length / sampleRate;
   // --- rhythm ---
   // BitChord: AutoMix ran this once over the whole track. It runs here over
@@ -242,25 +148,4 @@ function rhythmGrid(
   } finally {
     vec.delete();
   }
-}
-
-function beatSide(g: ModelGrid): BeatSide {
-  return { beats: g.beats, downbeats: g.downbeats, bpm: g.bpm, confidence: g.confidence };
-}
-
-/**
- * BitChord: a model grid as AutoMix's constant grid. The model's confidence
- * (0.35-0.95, the phone's scale, beatmatch from 0.55) maps onto AutoMix's
- * (0.2 gate) so 0.55 lands at 0.33 and 0.95 at 1.
- */
-function localGrid(side: BeatSide): LocalGrid {
-  // the phase-coherence fit over the model's beats: a median gap of 50 Hz frames drifts over a song
-  const fit = fitGrid(side.beats);
-  const beatIntervalSec = fit ? normalizeTempo(fit).beatIntervalSec : 60 / side.bpm;
-  return {
-    bpm: 60 / beatIntervalSec,
-    beatIntervalSec,
-    firstDownbeatSec: side.downbeats[0] ?? side.beats[0]!,
-    gridConfidence: Math.max(0, Math.min(1, (side.confidence - 0.35) / 0.6)),
-  };
 }

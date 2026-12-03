@@ -113,7 +113,7 @@ export const DEFAULT_DISCORD_OPTIONS: DiscordPresenceOptions = {
   activityName: '',
   button1Text: '',
   button1Visible: true,
-  button2Text: 'BitChord Desktop',
+  button2Text: 'BitChord Desktop RE',
   button2Visible: true,
   showAnimatedArtwork: true,
   animatedArtworkConverter: null,
@@ -131,8 +131,8 @@ export function migrateDiscordOptions(state: unknown): { options: DiscordPresenc
   const shorten = (text: string) => text.replace(/\{(song|artist|album)_name\}/g, '{$1}');
   options.button1Text = shorten(options.button1Text);
   options.button2Text =
-    !options.button2Text.trim() || options.button2Text === 'Visit BitChord'
-      ? 'BitChord Desktop'
+    !options.button2Text.trim() || ['Visit BitChord', 'BitChord Desktop'].includes(options.button2Text)
+      ? DEFAULT_DISCORD_OPTIONS.button2Text
       : shorten(options.button2Text);
   options.showAnimatedArtwork = saved?.showAnimatedArtwork ?? true;
   options.animatedArtworkConverter = saved?.animatedArtworkConverter ?? null;
@@ -146,6 +146,6 @@ export const useDiscordOptions = create<DiscordOptionsStore>()(
       set: (change) => set((s) => ({ options: { ...s.options, ...change } })),
       reset: () => set({ options: DEFAULT_DISCORD_OPTIONS }),
     }),
-    { name: 'bitchord:discord', version: 2, migrate: migrateDiscordOptions },
+    { name: 'bitchord:discord', version: 3, migrate: migrateDiscordOptions },
   ),
 );

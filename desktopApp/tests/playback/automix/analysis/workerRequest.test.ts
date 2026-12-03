@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { requestAnalysis } from '@/playback/automix/analysis/workerRequest';
-import type { AnalyzeRequest } from '@/playback/automix/analysis/analysis.worker';
+import type { AnalyzeRequest } from '@/playback/automix/analysis/workerProtocol';
 class TestWorker extends EventTarget {
   terminate = vi.fn();
   postMessage = vi.fn();
@@ -67,7 +67,7 @@ describe('AutoMix worker request recovery', () => {
     next.reply({ type: 'result', fileKey: 'next' });
     await expect(second).resolves.toMatchObject({ fileKey: 'next' });
     await vi.advanceTimersByTimeAsync(1000);
-    expect(next.terminate).not.toHaveBeenCalled();
+    expect(next.terminate).toHaveBeenCalledOnce();
   });
   it('clears its deadline when an outer analysis is cancelled', async () => {
     vi.useFakeTimers();

@@ -456,6 +456,7 @@
             >{/each}{/if}
       </div>
       <p class={note}>Scrobble your listens to Last.fm and ListenBrainz.</p>
+      {#if $scrobbling.problem}<p class="px-4 text-xs text-red" role="alert">{$scrobbling.problem}</p>{/if}
     </div>
     {#if (c?.lastfmConnected && c.lastfmEnabled) || (c?.listenBrainzConnected && c.listenBrainzEnabled)}<div>
         <h2 class={heading}>SCROBBLE TIMING</h2>

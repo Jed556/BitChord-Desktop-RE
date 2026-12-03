@@ -1,5 +1,5 @@
 import { createStore as create } from 'zustand/vanilla';
-import { getAudio, usePlayer } from '@/state/player';
+import { getAudio, getPlayhead, usePlayer } from '@/state/player';
 import type { Track } from '@/data/music/types';
 import { invoke } from './api';
 export interface ScrobbleState {
@@ -20,10 +20,12 @@ export interface ScrobbleState {
   delayPercent: number;
   maxDelay: number;
 }
-export const useScrobbling = create<{ config: ScrobbleState | null; problem: string | null }>(() => ({
-  config: null,
-  problem: null,
-}));
+export const useScrobbling = create<{ config: ScrobbleState | null; problem: string | null }>(
+  () => ({
+    config: null,
+    problem: null,
+  }),
+);
 export async function refreshScrobbling() {
   useScrobbling.setState({ config: await invoke<ScrobbleState>('desktop_scrobbling') });
 }
@@ -48,12 +50,7 @@ export function syncLastfmLove(
   loved: boolean,
 ) {
   const config = useScrobbling.getState().config;
-  if (
-    !track ||
-    !config?.lastfmConnected ||
-    !config.lastfmEnabled ||
-    !config.lastfmLove
-  ) {
+  if (!track || !config?.lastfmConnected || !config.lastfmEnabled || !config.lastfmLove) {
     return;
   }
   void invoke('desktop_scrobble_love', { track, loved }).catch((error) =>
@@ -70,7 +67,9 @@ export function scrobbleThreshold(
 }
 export function startScrobbling() {
   let disposed = false;
-  let current: Track | null = null,
+  let entryId: string | null = null,
+    transition = -1,
+    sampling = false,
     lastTime = 0,
     lastWall = performance.now(),
     heard = 0,
@@ -78,48 +77,68 @@ export function startScrobbling() {
     sent = false,
     announced = false;
   const report = (track: Track, nowPlaying: boolean) =>
-    void invoke('desktop_scrobble', { track, startedAt: started, nowPlaying }).catch((error) =>
-      useScrobbling.setState({ problem: String(error) }),
+    void invoke('desktop_scrobble', { track, startedAt: started, nowPlaying }).then(
+      () => {
+        if (!disposed && !nowPlaying && useScrobbling.getState().problem)
+          useScrobbling.setState({ problem: null });
+      },
+      (error) => {
+        if (!disposed) useScrobbling.setState({ problem: String(error) });
+      },
     );
   const sample = () => {
     const state = usePlayer.getState(),
       audio = getAudio(),
-      track = state.queue[state.index]?.track,
+      entry = state.queue[state.index],
+      track = entry?.track,
+      playhead = getPlayhead(),
       wall = performance.now(),
       config = useScrobbling.getState().config;
-    if (!config || !audio || !track || state.status !== 'playing') {
-      lastWall = wall;
-      if (audio) lastTime = audio.currentTime;
+    if (!config || !entry || !track || !playhead || playhead.paused || state.status !== 'playing') {
+      sampling = false;
       return;
     }
-    if (
-      current?.videoId !== track.videoId ||
-      (sent && audio.currentTime < 2 && lastTime > (track.durationSec ?? Infinity) - 3)
-    ) {
-      current = track;
-      lastTime = audio.currentTime;
-      lastWall = wall;
+    const position = playhead.sec;
+    const loaded = state.nowPlaying?.videoId === track.videoId ? state.nowPlaying : null;
+    const duration = track.durationSec || loaded?.durationSec || audio?.duration || 0;
+    if (entryId !== entry.entryId || transition !== state.lastTransition.seq) {
+      entryId = entry.entryId;
+      transition = state.lastTransition.seq;
+      sampling = false;
       heard = 0;
       started = Math.floor(Date.now() / 1000);
       sent = false;
       announced = false;
     }
-    const advance = audio.currentTime - lastTime;
-    if (advance > 0)
-      heard += Math.max(0, Math.min((wall - lastWall) / 1000, advance / (audio.playbackRate || 1), 8));
+    const advance = position - lastTime;
+    if (sampling && advance > 0)
+      heard += Math.min((wall - lastWall) / 1000, advance / (audio?.playbackRate || 1));
+    sampling = true;
     lastWall = wall;
-    lastTime = audio.currentTime;
+    lastTime = position;
     const enabled =
       (config.lastfmEnabled && config.lastfmConnected) ||
       (config.listenBrainzEnabled && config.listenBrainzConnected);
     if (!enabled) return;
+    const due = !sent && heard >= scrobbleThreshold(duration, config);
+    if (announced && !due) return;
+    const artists = track.artists.filter((artist) => artist.name.trim());
+    if (!artists.length && loaded?.artist.trim()) artists.push({ name: loaded.artist, id: null });
+    const title = track.title.trim() || loaded?.title.trim();
+    if (!title || !artists.length) return;
+    const metadata = {
+      ...track,
+      title,
+      artists,
+      durationSec: Number.isFinite(duration) ? duration : null,
+    };
     if (!announced) {
       announced = true;
-      report(track, true);
+      report(metadata, true);
     }
-    if (!sent && heard >= scrobbleThreshold(track.durationSec ?? audio.duration, config)) {
+    if (due) {
       sent = true;
-      report(track, false);
+      report(metadata, false);
     }
   };
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -128,8 +147,8 @@ export function startScrobbling() {
     const playing = usePlayer.getState().status === 'playing';
     const enabled = Boolean(
       config &&
-        ((config.lastfmEnabled && config.lastfmConnected) ||
-          (config.listenBrainzEnabled && config.listenBrainzConnected)),
+      ((config.lastfmEnabled && config.lastfmConnected) ||
+        (config.listenBrainzEnabled && config.listenBrainzConnected)),
     );
     if (playing && enabled && !timer) {
       timer = setInterval(sample, 1000);

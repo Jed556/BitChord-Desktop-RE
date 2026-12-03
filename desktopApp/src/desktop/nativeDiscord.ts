@@ -2,7 +2,7 @@ import { effect, state } from '@/lib/reactivity.svelte';
 import { createStore as create } from 'zustand/vanilla';
 import { persist } from 'zustand/middleware';
 import type { DiscordNowPlaying, DiscordPresenceOptions } from '@bitchord/shared/bridge';
-import { useDiscordOptions } from '@/extension/useDiscord';
+import { DEFAULT_DISCORD_OPTIONS, useDiscordOptions } from '@/extension/useDiscord';
 import { getAudio, usePlayer } from '@/state/player';
 import { desktop, invoke } from './api';
 import { convertVideoToGifUrl, getCachedGifUrl } from './gifConverter';
@@ -240,7 +240,7 @@ export function nativeActivity(
     });
   if (options.button2Visible)
     buttons.push({
-      label: formatDiscordButtonLabel(options.button2Text, 'BitChord Desktop', track),
+      label: formatDiscordButtonLabel(options.button2Text, DEFAULT_DISCORD_OPTIONS.button2Text, track),
       url: 'https://github.com/Jed556/BitChord-Desktop-RE',
     });
   return {

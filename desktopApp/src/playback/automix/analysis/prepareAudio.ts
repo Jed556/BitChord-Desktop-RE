@@ -1,6 +1,5 @@
 import { VOCAL_SR, VOCAL_WINDOW_SEC } from './constants';
-import type { AnalyzeRequest } from './analysis.worker';
-import { preparePcm } from './preparePcm';
+import { preparePcm, type DecodedAnalysisAudio } from './preparePcm';
 
 /** Decode once; retain only mono PCM and the stereo windows the vocal model uses. */
 async function decode(bytes: ArrayBuffer, signal: AbortSignal) {
@@ -14,7 +13,7 @@ async function decode(bytes: ArrayBuffer, signal: AbortSignal) {
     for (let i = 0; i < samples.length; i++) samples[i]! += channel[i]! / decoded.numberOfChannels;
   }
 
-  const vocalWindows: NonNullable<AnalyzeRequest['vocalWindows']> = [];
+  const vocalWindows: DecodedAnalysisAudio['vocalWindows'] = [];
   const left = decoded.getChannelData(0);
   const right = decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : left;
   const durationSec = decoded.duration;

@@ -423,13 +423,16 @@ pub async fn desktop_scrobble(
             joined_artists.clone()
         }
     };
-    let mut errors = Vec::new();
     let lastfm_scrobble = c["lastfmScrobble"].as_bool().unwrap_or(true);
     let lastfm_now_playing = c["nowPlaying"].as_bool().unwrap_or(true) && lastfm_scrobble;
-    if c["lastfmEnabled"] == true
-        && c["session"].as_str().is_some_and(|s| !s.is_empty())
-        && ((!now_playing && lastfm_scrobble) || (now_playing && lastfm_now_playing))
-    {
+    let send_lastfm = async {
+        if c["lastfmEnabled"] != true
+            || !c["session"].as_str().is_some_and(|s| !s.is_empty())
+            || !lastfm_scrobble
+            || (now_playing && !lastfm_now_playing)
+        {
+            return Ok(());
+        }
         let artist_str = artist(c["lastfmPrimary"] == true);
         let mut params = if now_playing {
             BTreeMap::from([
@@ -455,7 +458,7 @@ pub async fn desktop_scrobble(
                 format!("{}", duration as u64),
             );
         }
-        if let Err(e) = lastfm(
+        let response = lastfm(
             &backend,
             &c,
             if now_playing {
@@ -467,15 +470,25 @@ pub async fn desktop_scrobble(
             true,
         )
         .await
-        {
-            errors.push(e);
+        .map_err(|message| format!("Last.fm: {message}"))?;
+        let ignored = if now_playing {
+            &response["nowplaying"]["ignoredMessage"]
+        } else {
+            let scrobble = &response["scrobbles"]["scrobble"];
+            &scrobble.get(0).unwrap_or(scrobble)["ignoredMessage"]
+        };
+        if ignored["code"].as_str().is_some_and(|code| code != "0") {
+            let reason = ignored["#text"].as_str().filter(|s| !s.is_empty()).unwrap_or("Track ignored");
+            return Err(format!("Last.fm: {reason}"));
         }
-    }
+        Ok(())
+    };
     let lb_scrobble = c["listenBrainzScrobble"].as_bool().unwrap_or(true);
     let lb_now_playing = c["listenBrainzNowPlaying"].as_bool().unwrap_or(true) && lb_scrobble;
-    if c["listenBrainzEnabled"] == true
-        && ((!now_playing && lb_scrobble) || (now_playing && lb_now_playing))
-    {
+    let send_listenbrainz = async {
+        if c["listenBrainzEnabled"] != true || !lb_scrobble || (now_playing && !lb_now_playing) {
+            return Ok(());
+        }
         if let Some(token) = c["listenBrainzToken"].as_str().filter(|s| !s.is_empty()) {
             let mut metadata = json!({
                 "artist_name": artist(c["listenBrainzPrimary"] == true),
@@ -507,12 +520,18 @@ pub async fn desktop_scrobble(
             match result {
                 Ok(response) if response.status().is_success() => {}
                 Ok(response) => {
-                    errors.push(format!("ListenBrainz returned HTTP {}", response.status()))
+                    return Err(format!("ListenBrainz returned HTTP {}", response.status()))
                 }
-                Err(_) => errors.push("ListenBrainz could not be reached".into()),
+                Err(_) => return Err("ListenBrainz could not be reached".to_owned()),
             }
         }
-    }
+        Ok(())
+    };
+    let (lastfm_result, listenbrainz_result) = tokio::join!(send_lastfm, send_listenbrainz);
+    let errors: Vec<_> = [lastfm_result, listenbrainz_result]
+        .into_iter()
+        .filter_map(Result::err)
+        .collect();
     if errors.is_empty() {
         Ok(())
     } else {

@@ -1,6 +1,10 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
-import type { AnalyzeRequest, AnalyzeResponse } from '@/playback/automix/analysis/analysis.worker';
+import type {
+  AnalyzeRequest,
+  AnalyzeResponse,
+  ModelRequest,
+} from '@/playback/automix/analysis/workerProtocol';
 
 const state = vi.hoisted(() => ({
   liveSamples: 0,
@@ -58,15 +62,17 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function worker() {
+async function worker(stage: 'dsp' | 'models') {
   const scope = {
-    onmessage: null as ((event: MessageEvent<AnalyzeRequest>) => Promise<void>) | null,
+    onmessage: null as
+      ((event: MessageEvent<AnalyzeRequest | ModelRequest>) => Promise<void>) | null,
   };
   const messages: AnalyzeResponse[] = [];
   vi.stubGlobal('self', scope);
   vi.stubGlobal('postMessage', (message: AnalyzeResponse) => messages.push(message));
   vi.resetModules();
-  await import('@/playback/automix/analysis/analysis.worker');
+  if (stage === 'dsp') await import('@/playback/automix/analysis/analysis.worker');
+  else await import('@/playback/automix/analysis/models.worker');
   return { scope, messages };
 }
 
@@ -76,6 +82,16 @@ function request(): AnalyzeRequest {
     fileKey: 'song',
     sampleRate: 1000,
     samples: new Float32Array(250_000).fill(0.2),
+  };
+}
+
+function modelRequest(result: ModelRequest['result']): ModelRequest {
+  return {
+    type: 'models',
+    fileKey: 'song',
+    result,
+    beatModel: 'final0',
+    threads: 1,
     beatWindows: [0, 191].map((offsetSec) => ({ offsetSec, pcm: new Float32Array(100) })),
     vocalWindows: [0, 20].map((offsetSec) => ({
       offsetSec,
@@ -86,12 +102,15 @@ function request(): AnalyzeRequest {
 }
 
 it('releases stage inputs while preserving tempo, key, waveform and vocal timestamps', async () => {
-  const { scope, messages } = await worker();
-  const data = request();
+  const dsp = await worker('dsp');
+  await dsp.scope.onmessage!({ data: request() } as MessageEvent<AnalyzeRequest>);
+  expect(state.peakSamples).toBe(250_000);
+  expect(state.liveSamples).toBe(0);
+  const data = modelRequest(dsp.messages.at(-1)!.result!);
+  const { scope, messages } = await worker('models');
   const remainingBeats: number[] = [];
   const remainingVocals: number[] = [];
   state.beats.mockImplementation(async () => {
-    expect(data.samples.length).toBe(0);
     remainingBeats.push(data.beatWindows!.length);
     return null;
   });
@@ -101,10 +120,7 @@ it('releases stage inputs while preserving tempo, key, waveform and vocal timest
     remainingVocals.push(data.vocalWindows!.length);
     return new Float32Array([0.1, 0.2]);
   });
-  await scope.onmessage!({ data } as MessageEvent<AnalyzeRequest>);
-  // A full-song vector and the rhythm windows never coexist in the WASM heap.
-  expect(state.peakSamples).toBe(250_000);
-  expect(state.liveSamples).toBe(0);
+  await scope.onmessage!({ data } as MessageEvent<ModelRequest>);
   expect(state.releaseBeats).toHaveBeenCalledTimes(2);
   expect(state.releaseVocals).toHaveBeenCalledTimes(2);
   expect(remainingBeats).toEqual([1, 0]);
@@ -120,17 +136,14 @@ it('releases stage inputs while preserving tempo, key, waveform and vocal timest
   ).toContain('analysing vocals · window 2/2');
 });
 
-it('releases WASM vectors and unconsumed PCM when key extraction fails', async () => {
-  const { scope, messages } = await worker();
+it('releases WASM vectors when key extraction fails', async () => {
+  const { scope, messages } = await worker('dsp');
   state.key.mockImplementationOnce(() => {
     throw new Error('key failure');
   });
   const data = request();
   await scope.onmessage!({ data } as MessageEvent<AnalyzeRequest>);
   expect(state.liveSamples).toBe(0);
-  expect(data.samples).toHaveLength(0);
-  expect(data.beatWindows).toHaveLength(0);
-  expect(data.vocalWindows).toHaveLength(0);
   expect(messages.at(-1)).toMatchObject({
     type: 'error',
     fileKey: 'song',

@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { AnalyzeRequest, AnalyzeResponse } from '@/playback/automix/analysis/analysis.worker';
+import type {
+  AnalyzeRequest,
+  AnalyzeResponse,
+  ModelRequest,
+} from '@/playback/automix/analysis/workerProtocol';
 import type { TrackAnalysis } from '@/playback/automix/analysis/types';
 import { useAutomixSettings } from '@/playback/automix/settings';
 
@@ -20,7 +24,7 @@ class TestWorker extends EventTarget {
     super();
     workers.push(this);
   }
-  postMessage(input: AnalyzeRequest) {
+  postMessage = vi.fn((input: AnalyzeRequest | ModelRequest, _transfer: Transferable[]) => {
     if (!automatic) return;
     queueMicrotask(() =>
       this.dispatchEvent(
@@ -38,7 +42,7 @@ class TestWorker extends EventTarget {
         }),
       ),
     );
-  }
+  });
 }
 const tags = { title: 'fixture', artist: '' };
 
@@ -105,7 +109,7 @@ it('retires the previous worker while a queued song is still downloading', async
   await vi.advanceTimersByTimeAsync(60);
   expect(analyzer.statusOf('first')).toBe('done');
   expect(analyzer.statusOf('slow-download')).toBe('analyzing');
-  expect(workers[0]!.terminate).not.toHaveBeenCalled();
+  expect(workers[0]!.terminate).toHaveBeenCalledOnce();
   await vi.advanceTimersByTimeAsync(10_001);
   expect(workers[0]!.terminate).toHaveBeenCalledOnce();
   finishFetch({ bytes: new ArrayBuffer(8), musicVideo: false });
@@ -114,7 +118,7 @@ it('retires the previous worker while a queued song is still downloading', async
   expect(analyzer.statusOf('slow-download')).toBe('done');
 });
 
-it('cancels idle retirement when the next inference starts, even if inference takes longer than the timeout', async () => {
+it('keeps the new track worker alive while it is analyzing', async () => {
   let finishFetch!: (audio: { bytes: ArrayBuffer; musicVideo: boolean }) => void;
   mocks.fetch.mockImplementationOnce(async () => ({
     bytes: new ArrayBuffer(8),
@@ -133,8 +137,9 @@ it('cancels idle retirement when the next inference starts, even if inference ta
   finishFetch({ bytes: new ArrayBuffer(8), musicVideo: false });
   await vi.advanceTimersByTimeAsync(1);
   await vi.advanceTimersByTimeAsync(10_001);
-  expect(workers).toHaveLength(1);
-  expect(workers[0]!.terminate).not.toHaveBeenCalled();
+  expect(workers).toHaveLength(2);
+  expect(workers[0]!.terminate).toHaveBeenCalledOnce();
+  expect(workers[1]!.terminate).not.toHaveBeenCalled();
   expect(analyzer.statusOf('slow-inference')).toBe('analyzing');
 });
 
@@ -286,4 +291,39 @@ it('drops compressed bytes after mobile-mode analysis and prunes unprotected sta
   expect(analyzer.get('mob-1')).toBeNull();
   expect(analyzer.statusOf('mob-1')).toBeNull();
   expect(analyzer.get('mob-2')).toBeTruthy();
+});
+
+it('terminates the DSP worker before sending model windows to a fresh worker', async () => {
+  const samples = new Float32Array(8);
+  const pcm = new Float32Array(4);
+  mocks.prepare.mockResolvedValueOnce({
+    samples,
+    sampleRate: 44100,
+    durationSec: 1,
+    beatWindows: [{ offsetSec: 0, pcm }],
+    vocalWindows: [],
+  });
+  analyzer.request('stages', tags);
+  await vi.advanceTimersByTimeAsync(60);
+  expect(analyzer.statusOf('stages')).toBe('done');
+  expect(workers).toHaveLength(2);
+  const [dsp, models] = workers as [TestWorker, TestWorker];
+  expect(dsp.postMessage).toHaveBeenCalledWith(
+    { type: 'analyze', fileKey: 'stages', samples, sampleRate: 44100 },
+    [samples.buffer],
+  );
+  expect(dsp.terminate).toHaveBeenCalledOnce();
+  expect(dsp.terminate.mock.invocationCallOrder[0]!).toBeLessThan(
+    models.postMessage.mock.invocationCallOrder[0]!,
+  );
+  expect(models.postMessage).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: 'models',
+      result: expect.objectContaining({ bpm: 120 }),
+      beatWindows: [{ offsetSec: 0, pcm }],
+    }),
+    [pcm.buffer],
+  );
+  expect(models.postMessage.mock.calls[0]![0]).not.toHaveProperty('samples');
+  expect(models.terminate).toHaveBeenCalledOnce();
 });

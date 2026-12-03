@@ -23,7 +23,6 @@ const RETRY_FAILED_MS = 60_000;
 const KEEP_BYTES_FOR = 3;
 const MAX_AUDIO_BYTES = 24 * 1024 * 1024;
 const MAX_RESULTS = 16;
-const WORKER_IDLE_MS = 3_000;
 
 /**
  * Sequential analysis queue: fetch -> decode at 44.1k -> mono downmix ->
@@ -34,7 +33,6 @@ const WORKER_IDLE_MS = 3_000;
 class Analyzer {
   private generation = 0;
   private activeRequest: AbortController | null = null;
-  private idleTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly downloads = new Set<AbortController>();
   private readonly protectedKeys = new Set<string>();
   constructor() {
@@ -63,8 +61,6 @@ class Analyzer {
       }
     });
   }
-  private worker: Worker | null = null;
-  private workerThreads = 0;
   private queue: { videoId: string; tags: TrackTags }[] = [];
   private running = false;
   private readonly phases = new Map<string, string>();
@@ -126,11 +122,7 @@ class Analyzer {
   /** Disabling AutoMix cancels analysis, but leaves completed results available for a restart. */
   release(): void {
     this.generation++;
-    clearTimeout(this.idleTimer);
-    this.idleTimer = undefined;
     this.activeRequest?.abort(new Error('AutoMix analysis stopped'));
-    this.worker?.terminate();
-    this.worker = null;
     this.queue = [];
     for (const download of this.downloads) download.abort();
     this.downloads.clear();
@@ -143,25 +135,6 @@ class Analyzer {
       }
     }
     for (const listener of this.listeners) listener();
-  }
-
-  private releaseIdleWorker(): void {
-    clearTimeout(this.idleTimer);
-    const worker = this.worker;
-    if (!worker) return;
-    this.idleTimer = setTimeout(() => {
-      if (this.worker !== worker) return;
-      worker.terminate();
-      this.worker = null;
-      this.idleTimer = undefined;
-    }, WORKER_IDLE_MS);
-  }
-
-  private retireWorker(): void {
-    clearTimeout(this.idleTimer);
-    this.idleTimer = undefined;
-    this.worker?.terminate();
-    this.worker = null;
   }
 
   /** The track's compressed audio: fetched once, kept for the last few tracks. */
@@ -272,20 +245,6 @@ class Analyzer {
     for (const l of this.listeners) l();
   }
 
-  private ensureWorker(): Worker {
-    // Fetching/decoding a queued song does not need to keep the previous WASM heap alive.
-    // Only cancel retirement when a worker is actually needed for inference again.
-    clearTimeout(this.idleTimer);
-    this.idleTimer = undefined;
-    const threads = requestedThreads(useAnalysisSettings.getState().performanceMode);
-    if (this.worker && this.workerThreads === threads) return this.worker;
-    this.worker?.terminate();
-    this.workerThreads = threads;
-    const worker = new Worker(new URL('./analysis.worker.ts', import.meta.url), { type: 'module' });
-    this.worker = worker;
-    return worker;
-  }
-
   private async run(): Promise<void> {
     if (this.running) return;
     this.running = true;
@@ -316,7 +275,6 @@ class Analyzer {
           }),
         ]).finally(() => clearTimeout(watchdog));
         if (generation !== this.generation) continue;
-        if (!this.queue.length) this.retireWorker();
         this.results.set(videoId, analysis);
         if (!analysis.skipped) {
           await putAnalysis(analysis);
@@ -335,15 +293,12 @@ class Analyzer {
         this.failedAt.set(videoId, Date.now());
         this.bytes.delete(videoId);
         this.phase(videoId, String(e));
-        this.worker?.terminate();
-        this.worker = null;
         this.setStatus(videoId, 'error');
       } finally {
         this.activeRequest = null;
       }
     }
     this.running = false;
-    this.retireWorker();
   }
 
   private async analyzeOne(
@@ -378,31 +333,39 @@ class Analyzer {
     }
 
     this.phase(videoId, 'starting analysis worker');
-    const worker = this.ensureWorker();
     signal.throwIfAborted();
-    const response = await requestAnalysis(
-      worker,
-      {
-        type: 'analyze',
-        beatModel,
-        threads: this.workerThreads,
-        fileKey: videoId,
-        samples,
-        sampleRate,
-        beatWindows,
-        vocalWindows,
-      },
-      [
-        samples.buffer,
-        ...beatWindows.map((w) => w.pcm.buffer),
-        ...vocalWindows.flatMap((w) => [w.left.buffer, w.right.buffer]),
-      ],
-      (message) => this.phase(videoId, message),
+    // Destroy Essentia's high-water WASM heap before ONNX allocates its own.
+    const deadline = performance.now() + 120_000;
+    const progress = (message: string) => this.phase(videoId, message);
+    let response = await requestAnalysis(
+      new Worker(new URL('./analysis.worker.ts', import.meta.url), { type: 'module' }),
+      { type: 'analyze', fileKey: videoId, samples, sampleRate },
+      [samples.buffer],
+      progress,
       signal,
-    ).finally(() => {
-      if (this.worker === worker) this.releaseIdleWorker();
-    });
-
+    );
+    if (response.result && (beatWindows.length || vocalWindows.length)) {
+      signal.throwIfAborted();
+      response = await requestAnalysis(
+        new Worker(new URL('./models.worker.ts', import.meta.url), { type: 'module' }),
+        {
+          type: 'models',
+          fileKey: videoId,
+          beatModel,
+          result: response.result,
+          threads: requestedThreads(useAnalysisSettings.getState().performanceMode),
+          beatWindows,
+          vocalWindows,
+        },
+        [
+          ...beatWindows.map((w) => w.pcm.buffer),
+          ...vocalWindows.flatMap((w) => [w.left.buffer, w.right.buffer]),
+        ],
+        progress,
+        signal,
+        Math.max(0, deadline - performance.now()),
+      );
+    }
     if (response.type === 'error' || !response.result) {
       throw new Error(response.message ?? 'analysis failed');
     }

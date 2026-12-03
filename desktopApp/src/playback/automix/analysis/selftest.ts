@@ -2,7 +2,7 @@
 // Copyright (C) 2026 David Finnegan. AGPL-3.0-only: see ../LICENSE and ../NOTICE.md.
 // BitChord: exposed from the player store in dev builds instead of on import.
 import { makeTestLoop } from './testtones';
-import type { AnalyzeResponse } from './analysis.worker';
+import type { AnalyzeResponse } from './workerProtocol';
 
 /**
  * End-to-end analysis check on a synthesized 124 BPM / A-minor-ish loop.
@@ -17,11 +17,14 @@ export async function analysisSelfTest(): Promise<AnalyzeResponse> {
   });
   try {
     return await new Promise<AnalyzeResponse>((resolve) => {
-      worker.onmessage = (ev: MessageEvent<AnalyzeResponse>) => resolve(ev.data);
+      worker.onmessage = (ev: MessageEvent<AnalyzeResponse>) => {
+        if (ev.data.type !== 'progress') resolve(ev.data);
+      };
       worker.onerror = (ev) => resolve({ type: 'error', fileKey: 'selftest', message: ev.message });
-      worker.postMessage({ type: 'analyze', fileKey: 'selftest', samples: mono, sampleRate: 44100 }, [
-        mono.buffer,
-      ]);
+      worker.postMessage(
+        { type: 'analyze', fileKey: 'selftest', samples: mono, sampleRate: 44100 },
+        [mono.buffer],
+      );
     });
   } finally {
     worker.terminate();

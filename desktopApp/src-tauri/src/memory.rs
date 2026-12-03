@@ -2,15 +2,31 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 static LOW_MEMORY: AtomicBool = AtomicBool::new(false);
 static IDLE_LOW_MEMORY: AtomicBool = AtomicBool::new(false);
-static WEBVIEW_HIDDEN: AtomicBool = AtomicBool::new(false);
 static TRIM_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn transition_memory_mode(current: &AtomicBool, low: bool) -> bool {
     current.swap(low, Ordering::AcqRel) != low
 }
 
-pub(crate) fn should_hide_webview(low: bool, window_visible: bool) -> bool {
-    low && !window_visible
+#[cfg(any(windows, test))]
+struct WebviewMemoryPolicy {
+    hide_controller: bool,
+    low_memory: bool,
+}
+
+#[cfg(any(windows, test))]
+fn webview_memory_policy(
+    background: bool,
+    idle: bool,
+    window_visible: bool,
+    native_audio: bool,
+) -> WebviewMemoryPolicy {
+    // CPAL plays the samples, but the WebView's silent AudioWorklet produces
+    // them. Backgrounding the controller can starve that route in the tray.
+    WebviewMemoryPolicy {
+        hide_controller: background && !window_visible && !native_audio,
+        low_memory: (background || idle) && !native_audio,
+    }
 }
 
 pub(crate) fn should_pulse_low_memory(window_focused: bool) -> bool {
@@ -40,10 +56,21 @@ unsafe fn apply_webview_memory_level(
 }
 
 #[cfg(windows)]
-fn set_webview_memory_level(window: &tauri::WebviewWindow, low: bool) {
+pub(crate) fn sync_webview_memory(window: &tauri::WebviewWindow) {
+    use tauri::Manager;
+    let main = window.clone();
     let _ = window.with_webview(move |webview| unsafe {
+        // Read the current route and window state on the UI thread so queued
+        // route changes and tray restores cannot apply a stale policy.
+        let policy = webview_memory_policy(
+            LOW_MEMORY.load(Ordering::Acquire),
+            IDLE_LOW_MEMORY.load(Ordering::Acquire),
+            main.is_visible().unwrap_or(true),
+            main.state::<crate::audio::AudioOutput>().has_session(),
+        );
         let controller = webview.controller();
-        apply_webview_memory_level(&controller, low);
+        let _ = controller.SetIsVisible(!policy.hide_controller);
+        apply_webview_memory_level(&controller, policy.low_memory);
     });
 }
 
@@ -56,20 +83,16 @@ pub fn trim_current_process_working_set() {
 }
 
 pub fn set_window_low_memory(window: &tauri::WebviewWindow, low: bool) {
-    #[cfg(windows)]
-    let hide_webview = should_hide_webview(low, window.is_visible().unwrap_or(true));
-
     if !transition_memory_mode(&LOW_MEMORY, low) {
         if !low && IDLE_LOW_MEMORY.swap(false, Ordering::AcqRel) {
             TRIM_GENERATION.fetch_add(1, Ordering::AcqRel);
             #[cfg(windows)]
-            set_webview_memory_level(window, false);
+            sync_webview_memory(window);
         }
         #[cfg(windows)]
-        if !low && WEBVIEW_HIDDEN.swap(false, Ordering::AcqRel) {
-            let _ = window.with_webview(|webview| unsafe {
-                let _ = webview.controller().SetIsVisible(true);
-            });
+        if low {
+            // A minimized window can subsequently be hidden to the tray.
+            sync_webview_memory(window);
         }
         return;
     }
@@ -85,12 +108,7 @@ pub fn set_window_low_memory(window: &tauri::WebviewWindow, low: bool) {
 
     #[cfg(windows)]
     {
-        WEBVIEW_HIDDEN.store(hide_webview, Ordering::Release);
-        let _ = window.with_webview(move |webview| unsafe {
-            let controller = webview.controller();
-            let _ = controller.SetIsVisible(!hide_webview);
-            apply_webview_memory_level(&controller, low);
-        });
+        sync_webview_memory(window);
 
         if low {
             tauri::async_runtime::spawn(async move {
@@ -118,7 +136,7 @@ pub fn restore_normal_memory_if_idle(window: &tauri::WebviewWindow) {
     if IDLE_LOW_MEMORY.swap(false, Ordering::AcqRel) {
         TRIM_GENERATION.fetch_add(1, Ordering::AcqRel);
         #[cfg(windows)]
-        set_webview_memory_level(window, false);
+        sync_webview_memory(window);
         #[cfg(not(windows))]
         let _ = window;
     }
@@ -137,7 +155,7 @@ pub fn trim_idle_memory(window: &tauri::WebviewWindow) {
             .fetch_add(1, Ordering::AcqRel)
             .wrapping_add(1);
         IDLE_LOW_MEMORY.store(true, Ordering::Release);
-        set_webview_memory_level(window, true);
+        sync_webview_memory(window);
 
         if should_pulse_low_memory(focused) {
             let win = window.clone();
@@ -148,7 +166,7 @@ pub fn trim_idle_memory(window: &tauri::WebviewWindow) {
                     && win.is_focused().unwrap_or(true)
                     && IDLE_LOW_MEMORY.swap(false, Ordering::AcqRel)
                 {
-                    set_webview_memory_level(&win, false);
+                    sync_webview_memory(&win);
                 }
             });
         }
@@ -177,11 +195,30 @@ mod tests {
     }
 
     #[test]
-    fn hides_webview_only_when_entering_low_memory_and_window_is_hidden() {
-        assert!(!should_hide_webview(false, false));
-        assert!(!should_hide_webview(false, true));
-        assert!(!should_hide_webview(true, true));
-        assert!(should_hide_webview(true, false));
+    fn native_output_keeps_the_renderer_active_when_idle_minimized_or_in_the_tray() {
+        for (background, idle, visible) in [
+            (false, true, true),
+            (true, false, true),
+            (true, false, false),
+        ] {
+            let policy = webview_memory_policy(background, idle, visible, true);
+            assert!(!policy.hide_controller);
+            assert!(!policy.low_memory);
+        }
+    }
+
+    #[test]
+    fn system_output_trims_in_background_and_only_hides_the_controller_in_the_tray() {
+        for (background, idle, visible, hide, low) in [
+            (true, false, false, true, true),
+            (true, false, true, false, true),
+            (false, true, true, false, true),
+            (false, false, false, false, false), // restore before showing the window
+        ] {
+            let policy = webview_memory_policy(background, idle, visible, false);
+            assert_eq!(policy.hide_controller, hide);
+            assert_eq!(policy.low_memory, low);
+        }
     }
 
     #[test]

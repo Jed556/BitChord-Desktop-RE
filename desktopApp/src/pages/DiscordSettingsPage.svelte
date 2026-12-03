@@ -7,7 +7,7 @@
     discordAudioQualityLine,
     formatDiscordButtonLabel,
   } from '@/desktop/nativeDiscord';
-  import { useDiscord, useDiscordOptions } from '@/extension/useDiscord';
+  import { DEFAULT_DISCORD_OPTIONS, useDiscord, useDiscordOptions } from '@/extension/useDiscord';
   import { getAudio, usePlayer } from '@/state/player';
   import { readableStore } from '@/lib/reactivity.svelte';
   import { desktop } from '@/desktop/api';
@@ -114,7 +114,7 @@
     }
     if ($options.options.button2Visible) {
       list.push(
-        formatDiscordButtonLabel($options.options.button2Text, 'BitChord Desktop', previewTrack),
+        formatDiscordButtonLabel($options.options.button2Text, DEFAULT_DISCORD_OPTIONS.button2Text, previewTrack),
       );
     }
     return list;
@@ -257,7 +257,7 @@
         />{#if $options.options.button2Visible}<label class={settingsUi.controlRow}
             ><span>BitChord button text</span><input
               class={settingsUi.input}
-              placeholder="BitChord Desktop"
+              placeholder={DEFAULT_DISCORD_OPTIONS.button2Text}
               value={$options.options.button2Text}
               oninput={(event) =>
                 useDiscordOptions.getState().set({ button2Text: event.currentTarget.value })}

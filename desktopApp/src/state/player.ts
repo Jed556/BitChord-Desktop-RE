@@ -1334,6 +1334,9 @@ async function advance(
     const audio = getAudio();
     if (audio) {
       audio.currentTime = 0;
+      usePlayer.setState((state) => ({
+        lastTransition: { kind: 'none', seq: state.lastTransition.seq + 1 },
+      }));
       void audio.play();
     }
     return;
