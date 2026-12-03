@@ -216,6 +216,25 @@ jobs:
             done
           fi
           node scripts/build-native-packages.mjs "${args[@]}" -- --locked
+      - name: Build Windows portable executable
+        if: runner.os == 'Windows'
+        env:
+          TARGET: ${{ matrix.target }}
+        shell: pwsh
+        run: |
+          node scripts/build-native-packages.mjs --target $env:TARGET --no-bundle --config "$PWD/dist/release-config.json" --config "$PWD/desktopApp/src-tauri/tauri.portable.conf.json" -- --locked
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $signing = (Get-Content dist/signing.json -Raw | ConvertFrom-Json).bundle.windows
+          if ($signing.certificateThumbprint) {
+            $certificate = Get-Item "Cert:\CurrentUser\My\$($signing.certificateThumbprint)"
+            $targetDir = (cargo metadata --format-version 1 --no-deps --manifest-path desktopApp/src-tauri/Cargo.toml | ConvertFrom-Json).target_directory
+            $exe = Join-Path $targetDir "$env:TARGET/release/BitChord Portable.exe"
+            $signature = Set-AuthenticodeSignature -FilePath $exe -Certificate $certificate -HashAlgorithm SHA256 -TimestampServer $signing.timestampUrl
+            if ($signature.Status -ne 'Valid') { throw $signature.StatusMessage }
+          }
+      - name: Test portable updater
+        if: runner.os == 'Windows'
+        run: cargo test --locked --manifest-path desktopApp/src-tauri/Cargo.toml --features portable --bin BitChord updates::portable
       - name: Test native code
         run: cargo test --locked --manifest-path desktopApp/src-tauri/Cargo.toml --bin BitChord
       - name: Stage release packages

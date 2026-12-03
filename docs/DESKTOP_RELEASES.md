@@ -75,7 +75,7 @@ The workflow has three jobs:
 
 Published releases include:
 - `BitChord_v<version>_windows-x64-setup.exe` (NSIS installer)
-- `BitChord_v<version>_windows-x64-portable.zip` (`BitChord.exe`, `portable.txt`, `LICENSE.txt`; portable copies skip the in-app updater and must be updated via the release ZIP)
+- `BitChord_v<version>_windows-x64-portable.zip` (`BitChord.exe`, `LICENSE.txt`; the portable build flag selects signed in-place updates from Settings → Updates. Older portable builds require one manual ZIP upgrade to gain this feature)
 - `BitChord_v<version>_linux-x64.AppImage` and `BitChord_v<version>_linux-x64.deb`
 - `BitChord_v<version>_macos-arm64.dmg` and `BitChord_v<version>_macos-x64.dmg`
 - Updater archives/signatures (`.sig`, `.app.tar.gz`), `latest.json`, `RELEASE.md`, and `checksums.txt`

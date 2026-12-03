@@ -98,6 +98,12 @@ async function main() {
     throw new Error(`Native package build failed (exit ${status}).`);
   }
 
+  if (target.includes('windows')) {
+    const portableStatus = await buildNativePackages(['--target', target, '--no-bundle', ...configArgs,
+      '--config', resolve('desktopApp/src-tauri/tauri.portable.conf.json'), '--', '--locked']);
+    if (portableStatus !== 0) throw new Error(`Portable build failed (exit ${portableStatus}).`);
+  }
+
   runChecked(process.execPath, ['scripts/package-release.mjs', 'stage', version, target], { env: stageEnv });
 
   const assetsDir = resolve('dist/release-assets');

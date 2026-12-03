@@ -742,7 +742,7 @@ test('package-release stage supports unsigned Windows mode and creates a portabl
     cpSync(new URL(`../scripts/${name}`, import.meta.url), join(directory, 'scripts', name));
   }
   writeFileSync(join(directory, 'LICENSE'), 'GPL-3.0 test license');
-  writeFileSync(join(directory, 'target/x86_64-pc-windows-msvc/release/BitChord.exe'), 'fake-exe');
+  writeFileSync(join(directory, 'target/x86_64-pc-windows-msvc/release/BitChord Portable.exe'), 'fake-portable-exe');
   writeFileSync(join(directory, 'target/x86_64-pc-windows-msvc/release/bundle/nsis/BitChord_1.9.1_x64-setup.exe'), 'fake-setup');
   writeFileSync(join(directory, 'mock-cargo.mjs'), `
     import childProcess from 'node:child_process';
@@ -772,7 +772,9 @@ test('package-release stage supports unsigned Windows mode and creates a portabl
   const tarExe = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
   const entries = execFileSync(tarExe, ['-tf', zipPath], { encoding: 'utf8' })
     .split(/\r?\n/).map(line => line.trim().replaceAll('\\', '/').replace(/^\.\//, '')).filter(Boolean);
-  for (const expected of ['BitChord.exe', 'portable.txt', 'LICENSE.txt']) {
+  assert.ok(!entries.includes('portable.txt'));
+  assert.equal(execFileSync(tarExe, ['-xOf', zipPath, './BitChord.exe'], { encoding: 'utf8' }), 'fake-portable-exe');
+  for (const expected of ['BitChord.exe', 'LICENSE.txt']) {
     assert.ok(entries.includes(expected), `ZIP missing ${expected}: ${JSON.stringify(entries)}`);
   }
 });
@@ -796,6 +798,7 @@ test('package-release collect validates assets, verifies signatures, and writes 
   const stem = assetStem(version);
   const updaterFiles = {
     'windows-x86_64': `${stem}_windows-x64-setup.exe`,
+    'windows-x86_64-portable': `${stem}_windows-x64-portable.zip`,
     'linux-x86_64': `${stem}_linux-x64.AppImage`,
     'darwin-aarch64': `${stem}_macos-arm64.app.tar.gz`,
     'darwin-x86_64': `${stem}_macos-x64.app.tar.gz`,
@@ -808,7 +811,6 @@ test('package-release collect validates assets, verifies signatures, and writes 
     }));
   }
   for (const extra of [
-    `${stem}_windows-x64-portable.zip`,
     `${stem}_macos-arm64.dmg`,
     `${stem}_macos-x64.dmg`,
     `${stem}_linux-x64.deb`,

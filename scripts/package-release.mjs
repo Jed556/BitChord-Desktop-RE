@@ -55,19 +55,8 @@ if (command === 'stage') {
     const portable = resolve('dist/portable');
     await rm(portable, { recursive: true, force: true });
     await mkdir(portable, { recursive: true });
-    await cp(join(root, `${config.binaryName}.exe`), join(portable, `${config.binaryName}.exe`));
+    await cp(join(root, `${config.binaryName} Portable.exe`), join(portable, `${config.binaryName}.exe`));
     await cp('LICENSE', join(portable, 'LICENSE.txt'));
-    await writeFile(join(portable, 'portable.txt'), [
-      `${config.binaryName} ${version} - Windows x64 portable`,
-      '',
-      `Extract the ZIP and run ${config.binaryName}.exe.`,
-      'Microsoft Edge WebView2 Runtime must already be installed:',
-      'https://developer.microsoft.com/microsoft-edge/webview2/',
-      '',
-      'Use release downloads to update this no-install distribution.',
-      'See LICENSE.txt for the GPL-3.0 license.',
-      '',
-    ].join('\n'));
     const archive = join(destination, `${stem}_windows-x64-portable.zip`);
     const tarExe = windowsTarExe();
     execFileSync(tarExe, ['-a', '-c', '-f', archive, '-C', portable, '.'], { stdio: 'inherit' });
@@ -75,8 +64,19 @@ if (command === 'stage') {
       .split(/\r?\n/)
       .map(line => line.trim().replaceAll('\\', '/').replace(/^\.\//, ''))
       .filter(Boolean);
-    for (const name of [`${config.binaryName}.exe`, 'portable.txt', 'LICENSE.txt']) {
+    for (const name of [`${config.binaryName}.exe`, 'LICENSE.txt']) {
       if (!listing.includes(name)) throw new Error(`Portable ZIP missing ${name}`);
+    }
+    if (!unsigned) {
+      const cli = resolve(config.appPath, 'node_modules/@tauri-apps/cli/tauri.js');
+      execFileSync(process.execPath, [cli, 'signer', 'sign', '--app-version', version, archive], { stdio: 'inherit' });
+      const signature = (await readFile(`${archive}.sig`, 'utf8')).trim();
+      if (!signature) throw new Error('Missing portable update signature');
+      const platform = 'windows-x86_64-portable';
+      const url = `https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(basename(archive))}`;
+      await writeFile(join(destination, `manifest-${platform}.json`), `${JSON.stringify({
+        version, platforms: { [platform]: { signature, url } },
+      }, null, 2)}\n`);
     }
   }
 } else if (command === 'collect') {

@@ -197,6 +197,8 @@ fn single_instance_enabled(args: &[String]) -> bool {
 }
 
 fn main() {
+    #[cfg(all(windows, feature = "portable"))]
+    updates::portable::finish_handoff();
     let launch_args: Vec<String> = std::env::args().collect();
     let mut builder = tauri::Builder::default();
     #[cfg(not(any(target_os = "android", target_os = "ios")))]

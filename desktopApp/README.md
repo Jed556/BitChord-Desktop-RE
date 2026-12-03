@@ -43,7 +43,7 @@ mode with `--locked`, and stages artifacts under `dist/release-assets/`:
 
 - Windows x64: `BitChord_v<version>_windows-x64-setup.exe` (NSIS installer) and
   `BitChord_v<version>_windows-x64-portable.zip` (`BitChord.exe` with static
-  MSVC CRT, `portable.txt`, and `LICENSE.txt`).
+  MSVC CRT and `LICENSE.txt`).
 - Linux x64: `BitChord_v<version>_linux-x64.AppImage` and
   `BitChord_v<version>_linux-x64.deb`.
 - macOS: `BitChord_v<version>_macos-arm64.dmg` / `BitChord_v<version>_macos-x64.dmg`
@@ -51,8 +51,7 @@ mode with `--locked`, and stages artifacts under `dist/release-assets/`:
 
 The portable Windows build requires an existing
 [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/),
-shares `%LOCALAPPDATA%\Jed556\BitChord` with the installed app, and skips the
-in-app updater (update using the release ZIP instead). Local builds without
+shares `%LOCALAPPDATA%\Jed556\BitChord` with the installed app, and uses its built-in portable flag to select signed ZIP updates. Local builds without
 `TAURI_SIGNING_PRIVATE_KEY` and `BITCHORD_UPDATER_PUBLIC_KEY` emit a warning
 and skip updater signatures (`RELEASE_UNSIGNED=true`).
 

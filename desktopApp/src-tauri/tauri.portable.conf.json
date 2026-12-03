@@ -1,0 +1,4 @@
+{
+  "mainBinaryName": "BitChord Portable",
+  "build": { "features": ["portable"] }
+}

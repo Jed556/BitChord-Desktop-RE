@@ -8,6 +8,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{ipc::Channel, AppHandle, Manager, State};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+#[cfg(all(windows, feature = "portable"))]
+pub mod portable;
+
 const RESUME_PROGRESS: u8 = 75;
 const REPOSITORY: &str = "Jed556/BitChord-Desktop-RE";
 const TAG_PREFIX: &str = "desktop-v";
@@ -170,14 +173,6 @@ pub async fn desktop_update_prepare(
     state: State<'_, UpdateState>,
     tag_name: String,
 ) -> Result<PreparedUpdate, String> {
-    #[cfg(windows)]
-    if std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("portable.txt")))
-        .is_some_and(|marker| marker.is_file())
-    {
-        return Err("Update this portable copy using the ZIP on the GitHub release page.".into());
-    }
     let _operation = state.begin()?;
     let endpoint = release_endpoint(&tag_name)?;
     let version = strip_tag_prefix(&tag_name);
@@ -217,6 +212,11 @@ pub async fn desktop_update_prepare(
         .timeout(Duration::from_secs(20));
     if !configured_key.is_empty() {
         builder = builder.pubkey(configured_key);
+    }
+
+    #[cfg(all(windows, feature = "portable"))]
+    {
+        builder = builder.target(portable::TARGET);
     }
 
     let exit_app = app.clone();
@@ -342,7 +342,14 @@ pub async fn desktop_update_install(
         if archived { 63.0 } else { 70.0 },
     );
     *state.install_progress.lock().map_err(|e| e.to_string())? = Some(on_progress.clone());
+    #[cfg(all(windows, feature = "portable"))]
+    let (install_app, install_progress) = (app.clone(), on_progress.clone());
     let result = tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(all(windows, feature = "portable"))]
+        {
+            portable::install(&install_app, bytes.as_slice(), &install_progress)
+        }
+        #[cfg(not(all(windows, feature = "portable")))]
         update.install(bytes.as_slice()).map_err(|e| e.to_string())
     })
     .await

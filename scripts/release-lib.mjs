@@ -2,7 +2,7 @@ import { createHash, createPublicKey, verify } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { config } from './release-config.mjs';
 
-export const platforms = ['windows-x86_64', 'linux-x86_64', 'darwin-aarch64', 'darwin-x86_64'];
+export const platforms = ['windows-x86_64', 'windows-x86_64-portable', 'linux-x86_64', 'darwin-aarch64', 'darwin-x86_64'];
 
 export function releaseVersion(input) {
   const version = String(input ?? '').replace(new RegExp(`^${config.tagPrefix}`), '').replace(/^v/, '');
