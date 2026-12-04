@@ -21,11 +21,12 @@ fn webview_memory_policy(
     window_visible: bool,
     native_audio: bool,
 ) -> WebviewMemoryPolicy {
-    // CPAL plays the samples, but the WebView's silent AudioWorklet produces
-    // them. Backgrounding the controller can starve that route in the tray.
+    let in_tray = background && !window_visible;
+    // Keep the controller visible to feed CPAL from the AudioWorklet even
+    // when requesting a lower WebView2 memory target in the tray.
     WebviewMemoryPolicy {
-        hide_controller: background && !window_visible && !native_audio,
-        low_memory: (background || idle) && !native_audio,
+        hide_controller: in_tray && !native_audio,
+        low_memory: in_tray || ((background || idle) && !native_audio),
     }
 }
 
@@ -195,15 +196,17 @@ mod tests {
     }
 
     #[test]
-    fn native_output_keeps_the_renderer_active_when_idle_minimized_or_in_the_tray() {
-        for (background, idle, visible) in [
-            (false, true, true),
-            (true, false, true),
-            (true, false, false),
+    fn native_output_keeps_controller_visible_and_requests_low_memory_only_in_tray() {
+        for (background, idle, visible, low) in [
+            (false, true, true, false),
+            (true, false, true, false),
+            (true, false, false, true),
+            (false, false, false, false), // restore before showing the window
+            (false, false, true, false),
         ] {
             let policy = webview_memory_policy(background, idle, visible, true);
             assert!(!policy.hide_controller);
-            assert!(!policy.low_memory);
+            assert_eq!(policy.low_memory, low);
         }
     }
 

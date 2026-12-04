@@ -1,6 +1,6 @@
 [package]
 name = "bitchord-desktop"
-version = "1.12.1"
+version = "1.12.2"
 description = "Cross-platform BitChord desktop port"
 authors = ["Jed556", "BitChord contributors"]
 license = "GPL-3.0-only"
