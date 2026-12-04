@@ -132,6 +132,8 @@ describe('persistent alternate lyric choices', () => {
     await store
       .getState()
       .toggleRomanization(null, ['\u3053\u3093\u306b\u3061\u306f'], 'parallel-choices');
+    // A second lyrics view mounts while the first view's translation is pending.
+    store.getState().setTrack('parallel-choices');
     complete([[['Hello']], null, 'ja']);
     await translation;
     expect(store.getState()).toMatchObject({

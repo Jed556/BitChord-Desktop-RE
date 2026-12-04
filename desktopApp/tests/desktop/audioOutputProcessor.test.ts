@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 interface Processor {
   port: {
-    onmessage: (event: { data: { session: number } }) => void;
+    onmessage: (event: { data: { session: number } | { ack: true } }) => void;
     postMessage: ReturnType<typeof vi.fn>;
   };
   process(inputs: Float32Array[][]): boolean;
@@ -35,6 +35,19 @@ describe('native PCM worklet', () => {
       expect(samples[i * 2]).toBe(left[i % 128]);
       expect(samples[i * 2 + 1]).toBe(right[i % 128]);
     }
+  });
+  it('bounds queued audio during a stall and resumes as soon as a packet is acknowledged', () => {
+    const processor = new ProcessorClass();
+    const mono = new Float32Array(1024);
+    processor.port.onmessage({ data: { session: 1 } });
+    for (let i = 0; i < 50; i++) processor.process([[mono]]);
+    expect(processor.port.postMessage).toHaveBeenCalledTimes(8);
+    processor.port.onmessage({ data: { ack: true } });
+    mono.fill(0.5);
+    processor.process([[mono]]);
+    expect(processor.port.postMessage).toHaveBeenCalledTimes(9);
+    const packet = processor.port.postMessage.mock.lastCall![0] as ArrayBuffer;
+    expect(new Float32Array(packet, 4).every((v) => v === 0.5)).toBe(true);
   });
   it('discards partial audio when switching outputs and sends nothing on the system route', () => {
     const processor = new ProcessorClass(),

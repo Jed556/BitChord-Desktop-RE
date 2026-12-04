@@ -12,14 +12,18 @@ interface StartedOutput {
   session: number;
   device: OutputDevice;
   sampleRate: number;
+  writeUrl: string;
 }
 type OutputContext = AudioContext & { setSinkId?: (id: string) => Promise<void> };
 let context: OutputContext | null = null;
 let input: GainNode | null = null;
-let processor: AudioWorkletNode | null = null;
-let preparing: Promise<AudioWorkletNode> | null = null;
-let session = 0;
-let pending = 0;
+interface NativeRoute {
+  node: AudioWorkletNode;
+  worker: Worker;
+  failure?: string;
+}
+let route: NativeRoute | null = null;
+let moduleReady: Promise<void> | null = null;
 export const useAudioOutput = create<{
   devices: OutputDevice[];
   canSelect: boolean;
@@ -53,16 +57,20 @@ export function currentOutputTransport(): string {
     : (useAudioOutput.getState().devices.find((d) => d.id === p.outputDeviceId)?.transport ??
         'unknown');
 }
+function releaseRoute() {
+  route?.worker.terminate();
+  route?.node.disconnect();
+  route = null;
+}
 function directOutput() {
-  session = 0;
-  processor?.port.postMessage({ session: 0 });
-  processor?.disconnect();
+  releaseRoute();
   if (input && context) {
     input.disconnect();
     input.connect(context.destination);
   }
 }
 async function recoverOutput(error: unknown) {
+  useAudioOutput.setState({ busy: true });
   directOutput();
   await invoke('desktop_audio_stop').catch(() => {});
   await useDesktopPreferences
@@ -70,46 +78,59 @@ async function recoverOutput(error: unknown) {
     .set({ outputDeviceId: 'default', outputDeviceName: '' })
     .catch(() => {});
   useAudioOutput.setState({
+    busy: false,
     problem: `Audio output became unavailable. Using the system default. ${error instanceof Error ? error.message : String(error)}`,
   });
 }
-function prepareProcessor() {
-  if (!context) return Promise.reject(new Error('Start playback before choosing an output.'));
-  const ctx = context;
-  return (preparing ??= ctx.audioWorklet
-    .addModule(processorUrl)
-    .then(() => {
-      const node = new AudioWorkletNode(ctx, 'bitchord-native-output', {
-        numberOfInputs: 1,
-        numberOfOutputs: 1,
-        outputChannelCount: [2],
-        channelCount: 2,
-        channelCountMode: 'explicit',
-      });
-      node.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
-        const sentSession = new DataView(data).getUint32(0, true);
-        if (!session || sentSession !== session) return;
-        // Bounded in-flight writes prevent a blocked renderer from queuing stale audio.
-        if (pending >= 32) return;
-        pending++;
-        void invoke('desktop_audio_write', data)
-          .catch((error) => {
-            if (session === sentSession) void recoverOutput(error);
-          })
-          .finally(() => {
-            pending--;
-          });
-      };
-      node.onprocessorerror = () => {
-        if (session) void recoverOutput('The audio output processor stopped.');
-      };
-      processor = node;
-      return node;
-    })
-    .catch((error) => {
-      preparing = null;
-      throw error;
-    }));
+async function startNativeOutput(ctx: AudioContext, deviceId: string) {
+  await (moduleReady ??= ctx.audioWorklet.addModule(processorUrl).catch((error) => {
+    moduleReady = null;
+    throw error;
+  }));
+  const node = new AudioWorkletNode(ctx, 'bitchord-native-output', {
+    numberOfInputs: 1,
+    numberOfOutputs: 1,
+    outputChannelCount: [2],
+    channelCount: 2,
+    channelCountMode: 'explicit',
+  });
+  const worker = new Worker(new URL('./audioOutputWorker.ts', import.meta.url), { type: 'module' });
+  const next: NativeRoute = { node, worker };
+  const fail = (error: string) => {
+    if (route !== next) return;
+    // A replaced worker can receive its final response while the new native
+    // stream is opening. Only recover if its route survives that switch.
+    next.failure = error;
+    if (!useAudioOutput.getState().busy) void recoverOutput(error);
+  };
+  try {
+    // Confirm the worker loaded before replacing a working native device.
+    await new Promise<void>((resolve, reject) => {
+      worker.onmessage = () => resolve();
+      worker.onerror = () => reject(new Error('The audio output worker could not start.'));
+    });
+    const started = await invoke<StartedOutput>('desktop_audio_start', {
+      deviceId,
+      sampleRate: ctx.sampleRate,
+    });
+    releaseRoute();
+    route = next;
+    worker.onerror = () => fail('The audio output worker stopped.');
+    worker.onmessage = ({ data }: MessageEvent<string>) => fail(data);
+    node.onprocessorerror = () => fail('The audio output processor stopped.');
+    worker.postMessage({ port: node.port, session: started.session, url: started.writeUrl }, [
+      node.port,
+    ]);
+    input!.disconnect();
+    input!.connect(node);
+    // The silent graph output keeps the worklet rendering on the audio thread.
+    node.connect(ctx.destination);
+    return started.device;
+  } catch (error) {
+    if (route === next) await recoverOutput(error);
+    else worker.terminate();
+    throw error;
+  }
 }
 /** Ordinary playback and AutoMix both feed this post-effects output. */
 export function attachAudioOutput(audioContext: AudioContext): AudioNode {
@@ -202,22 +223,10 @@ export async function selectAudioOutput(device: OutputDevice) {
         await invoke('desktop_audio_stop');
         directOutput();
       } else {
-        const node = await prepareProcessor();
-        const started = await invoke<StartedOutput>('desktop_audio_start', {
-          deviceId: device.id,
-          sampleRate: context.sampleRate,
-        });
-        chosen = started.device;
+        chosen = await startNativeOutput(context, device.id);
         useAudioOutput.setState((state) => ({
           devices: [...state.devices.filter((d) => d.id !== chosen.id), chosen],
         }));
-        session = started.session;
-        node.port.postMessage({ session });
-        input!.disconnect();
-        node.disconnect();
-        input!.connect(node);
-        // Connecting the silent worklet output keeps the Web Audio render graph running.
-        node.connect(context.destination);
       }
     } else {
       if (!context.setSinkId) throw new Error('This webview uses the system output.');
@@ -231,6 +240,7 @@ export async function selectAudioOutput(device: OutputDevice) {
     useAudioOutput.setState({ problem: error instanceof Error ? error.message : String(error) });
     throw error;
   } finally {
-    useAudioOutput.setState({ busy: false });
+    if (route?.failure) await recoverOutput(route.failure);
+    else useAudioOutput.setState({ busy: false });
   }
 }

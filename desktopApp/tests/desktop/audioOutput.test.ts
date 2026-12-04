@@ -12,6 +12,17 @@ import { invoke } from '@/desktop/api';
 
 const usb = { id: 'native:wasapi:usb', name: 'USB Headphones', kind: 'headphones' };
 const speakers = { id: 'native:wasapi:speakers', name: 'Studio Speakers', kind: 'speaker' };
+const writeUrl = 'http://127.0.0.1:12345/audio/test';
+class OutputWorker {
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  postMessage = vi.fn();
+  terminate = vi.fn();
+  constructor() {
+    worker = this;
+    queueMicrotask(() => this.onmessage?.(new MessageEvent('message', { data: 'ready' })));
+  }
+}
+let worker: OutputWorker;
 const commands = vi.mocked(invoke);
 let node: {
   port: {
@@ -31,12 +42,13 @@ const audioContext = () =>
   }) as unknown as AudioContext;
 beforeEach(async () => {
   vi.resetModules();
+  vi.stubGlobal('Worker', OutputWorker);
   commands.mockReset();
   commands.mockImplementation(async (command, args) => {
     if (command === 'desktop_audio_outputs') return [usb, speakers];
     if (command === 'desktop_audio_start') {
       const id = (args as { deviceId: string }).deviceId;
-      return { session: 7, sampleRate: 48000, device: id === usb.id ? usb : speakers };
+      return { session: 7, writeUrl, sampleRate: 48000, device: id === usb.id ? usb : speakers };
     }
   });
   // Import the stores after resetModules so they are the exact instances used by the output service.
@@ -99,10 +111,13 @@ describe('native playback outputs', () => {
     await vi.waitFor(() => expect(finish).toBeDefined());
     expect((await values()).outputDeviceId).toBe('default');
     expect(gain.disconnect).not.toHaveBeenCalled();
-    finish({ session: 7, device: usb, sampleRate: 48000 });
+    finish({ session: 7, writeUrl, device: usb, sampleRate: 48000 });
     await work;
     expect(output.outputName()).toBe('USB Headphones');
-    expect(node.port.postMessage).toHaveBeenCalledWith({ session: 7 });
+    expect(worker.postMessage).toHaveBeenCalledWith(
+      { port: node.port, session: 7, url: writeUrl },
+      [node.port],
+    );
     expect(gain.connect).toHaveBeenLastCalledWith(node);
   });
   it('retains the current route if a newly selected output fails', async () => {
@@ -123,17 +138,16 @@ describe('native playback outputs', () => {
     expect(gain.connect).toHaveBeenLastCalledWith(ctx.destination);
     expect(output.outputName()).toBe('System Speakers');
   });
-  it('ignores old-session packets and recovers the system route if the active device disappears', async () => {
+  it('ignores errors from a replaced worker and recovers the system route if the active device disappears', async () => {
     const ctx = audioContext();
     output.attachAudioOutput(ctx);
     await output.selectAudioOutput(usb);
-    const packet = new ArrayBuffer(12);
-    new DataView(packet).setUint32(0, 6, true);
-    node.port.onmessage!({ data: packet } as MessageEvent);
-    expect(commands.mock.calls.filter(([name]) => name === 'desktop_audio_write')).toHaveLength(0);
-    new DataView(packet).setUint32(0, 7, true);
-    commands.mockRejectedValueOnce(new Error('Device removed'));
-    node.port.onmessage!({ data: packet } as MessageEvent);
+    const oldWorker = worker;
+    await output.selectAudioOutput(speakers);
+    expect(oldWorker.terminate).toHaveBeenCalledOnce();
+    oldWorker.onmessage!(new MessageEvent('message', { data: 'Expired route' }));
+    expect(commands).not.toHaveBeenCalledWith('desktop_audio_stop');
+    worker.onmessage!(new MessageEvent('message', { data: 'Device removed' }));
     await vi.waitFor(async () => expect((await values()).outputDeviceId).toBe('default'));
     expect(output.useAudioOutput.getState().problem).toContain('system default');
     expect(gain.connect).toHaveBeenLastCalledWith(ctx.destination);
@@ -160,7 +174,7 @@ describe('native playback outputs', () => {
     const first = output.selectAudioOutput(usb);
     await vi.waitFor(() => expect(finish).toBeDefined());
     await expect(output.selectAudioOutput(speakers)).rejects.toThrow('already in progress');
-    finish({ session: 7, device: usb, sampleRate: 48000 });
+    finish({ session: 7, writeUrl, device: usb, sampleRate: 48000 });
     await first;
   });
 });

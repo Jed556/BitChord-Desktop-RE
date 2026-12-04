@@ -456,9 +456,9 @@ export const useLyricsTranslationStore = create<LyricsTranslationStore>()((set, 
   romanizationSourceLines: null,
 
   setTrack: (trackId) => {
-    activeTranslationSeq++;
-    activeRomanizationSeq++;
     if (get().currentTrackId !== trackId) {
+      activeTranslationSeq++;
+      activeRomanizationSeq++;
       if (toastTimer) clearTimeout(toastTimer);
       const { translationEnabled, romanizationEnabled, mode } = get();
       const activeMode: LyricsDisplayMode =

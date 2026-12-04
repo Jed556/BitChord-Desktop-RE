@@ -210,12 +210,14 @@ pub fn install(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>>
         port,
     };
     app.manage(backend.clone());
+    let audio = app.state::<crate::audio::AudioOutput>().inner().clone();
     tauri::async_runtime::spawn(async move {
         if let Ok(listener) = tokio::net::TcpListener::from_std(listener) {
             let router = Router::new()
                 .route("/media/{id}", get(proxy).head(proxy).options(preflight))
                 .route("/art/{id}", get(art).options(preflight))
-                .with_state(backend);
+                .with_state(backend)
+                .merge(crate::audio::worker_route(audio));
             let _ = axum::serve(listener, router).await;
         }
     });

@@ -24,6 +24,7 @@ pub struct OutputDevice {
 pub struct AudioOutput(Arc<Mutex<Option<Session>>>);
 struct Session {
     id: u32,
+    token: uuid::Uuid,
     _stream: cpal::Stream,
     buffer: Arc<PcmBuffer>,
 }
@@ -75,78 +76,76 @@ impl fmt::Display for Counter {
     }
 }
 
-/// Lock-free single-producer single-consumer ring buffer for stereo audio samples.
+/// The session lock serializes producers. The device callback never takes it.
 pub struct SamplesQueue {
-    storage: Vec<AtomicU32>,
-    read_pos: AtomicUsize,
-    write_pos: AtomicUsize,
-    capacity: usize,
+    frames: Vec<AtomicU64>,
+    read_pos: AtomicU64,
+    write_pos: AtomicU64,
 }
 
 impl SamplesQueue {
-    pub fn new(capacity: usize) -> Self {
-        let size = capacity + 1;
-        let mut storage = Vec::with_capacity(size);
-        for _ in 0..size {
-            storage.push(AtomicU32::new(0));
-        }
+    fn new(capacity: usize) -> Self {
         Self {
-            storage,
-            read_pos: AtomicUsize::new(0),
-            write_pos: AtomicUsize::new(0),
-            capacity,
+            frames: (0..capacity).map(|_| AtomicU64::new(0)).collect(),
+            read_pos: AtomicU64::new(0),
+            write_pos: AtomicU64::new(0),
         }
     }
 
-    pub fn len(&self) -> usize {
-        let w = self.write_pos.load(Ordering::Acquire);
-        let r = self.read_pos.load(Ordering::Acquire);
-        let size = self.capacity + 1;
-        if w >= r {
-            w - r
-        } else {
-            size - (r - w)
+    fn len(&self) -> usize {
+        let read = self.read_pos.load(Ordering::Acquire);
+        self.write_pos
+            .load(Ordering::Acquire)
+            .saturating_sub(read)
+            .min(self.frames.len() as u64) as usize
+    }
+
+    fn push(&self, bytes: &[u8]) {
+        let write = self.write_pos.load(Ordering::Relaxed);
+        let end = write + (bytes.len() / 8) as u64;
+        let capacity = self.frames.len() as u64;
+        // A callback can consume frames between this check and the update.
+        // Advancing to an absolute minimum never rewinds its playback cursor.
+        let oldest = end.saturating_sub(capacity);
+        if self.read_pos.load(Ordering::Acquire) < oldest {
+            self.read_pos.fetch_max(oldest, Ordering::AcqRel);
         }
-    }
-
-    #[allow(dead_code)]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    pub fn push_back(&self, value: f32) {
-        let w = self.write_pos.load(Ordering::Relaxed);
-        let size = self.capacity + 1;
-        let next = (w + 1) % size;
-        let r = self.read_pos.load(Ordering::Acquire);
-        if next == r {
-            // Buffer is full: advance read pointer to drop oldest sample cleanly.
-            self.read_pos.store((r + 1) % size, Ordering::Release);
+        for (offset, frame) in bytes.chunks_exact(8).enumerate() {
+            let sample = |bytes: &[u8]| {
+                let value = f32::from_le_bytes(bytes.try_into().unwrap());
+                if value.is_finite() {
+                    value.clamp(-1.0, 1.0)
+                } else {
+                    0.0
+                }
+            };
+            let left = sample(&frame[..4]).to_bits() as u64;
+            let right = sample(&frame[4..]).to_bits() as u64;
+            self.frames[((write + offset as u64) % capacity) as usize]
+                .store(left | (right << 32), Ordering::Relaxed);
         }
-        self.storage[w].store(value.to_bits(), Ordering::Relaxed);
-        self.write_pos.store(next, Ordering::Release);
+        self.write_pos.store(end, Ordering::Release);
     }
 
-    pub fn pop_front(&self) -> Option<f32> {
-        let r = self.read_pos.load(Ordering::Relaxed);
-        let w = self.write_pos.load(Ordering::Acquire);
-        if r == w {
-            return None;
+    fn pop(&self) -> Option<(f32, f32)> {
+        loop {
+            let read = self.read_pos.load(Ordering::Acquire);
+            if read == self.write_pos.load(Ordering::Acquire) {
+                return None;
+            }
+            let frame =
+                self.frames[(read % self.frames.len() as u64) as usize].load(Ordering::Relaxed);
+            if self
+                .read_pos
+                .compare_exchange(read, read + 1, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                return Some((
+                    f32::from_bits(frame as u32),
+                    f32::from_bits((frame >> 32) as u32),
+                ));
+            }
         }
-        let size = self.capacity + 1;
-        let val = f32::from_bits(self.storage[r].load(Ordering::Relaxed));
-        self.read_pos.store((r + 1) % size, Ordering::Release);
-        Some(val)
-    }
-
-    pub fn drain(&self, range: std::ops::RangeTo<usize>) {
-        let drop_count = range.end;
-        let r = self.read_pos.load(Ordering::Relaxed);
-        let size = self.capacity + 1;
-        let current_len = self.len();
-        let actual_drop = drop_count.min(current_len);
-        let new_r = (r + actual_drop) % size;
-        self.read_pos.store(new_r, Ordering::Release);
     }
 }
 
@@ -169,8 +168,8 @@ pub struct PcmBuffer {
 impl PcmBuffer {
     fn new(rate: u32) -> Self {
         // 500ms stereo capacity gives resilience against IPC/render scheduling spikes.
-        let capacity = rate as usize;
-        let preroll = (rate as usize * 120 / 1000) * 2;
+        let capacity = rate as usize / 2;
+        let preroll = rate as usize * 120 / 1000;
         Self {
             samples: SamplesQueue::new(capacity),
             capacity,
@@ -195,40 +194,24 @@ impl PcmBuffer {
         if bytes.is_empty() || bytes.len() % 8 != 0 || bytes.len() > 32768 {
             return Err("Invalid stereo PCM packet".into());
         }
-        let incoming = bytes.len() / 4;
+        let incoming = bytes.len() / 8;
         if incoming > self.capacity {
             return Err("PCM packet is too large".into());
         }
-        if self.samples.len() + incoming > self.capacity {
-            let drop = self.samples.len() + incoming - self.capacity;
-            self.samples.drain(..drop);
-        }
-        for sample in bytes.chunks_exact(4) {
-            let value = f32::from_le_bytes(sample.try_into().unwrap());
-            self.samples.push_back(if value.is_finite() {
-                value.clamp(-1.0, 1.0)
-            } else {
-                0.0
-            });
-        }
-        self.frames_written.add((incoming / 2) as u64);
+        self.samples.push(bytes);
+        self.frames_written.add(incoming as u64);
         Ok(())
     }
     fn render<T: SizedSample + FromSample<f32>>(&self, data: &mut [T], channels: usize) {
-        let current_samples = self.samples.len();
-        let was_ready = self.ready.load(Ordering::Acquire);
-        if !was_ready && current_samples >= self.preroll {
-            self.ready.store(true, Ordering::Release);
-        }
-        let is_ready = self.ready.load(Ordering::Acquire);
-
+        let mut ready = self.ready.load(Ordering::Relaxed) || self.samples.len() >= self.preroll;
         let target_high = self.capacity * 4 / 5;
 
         for frame in data.chunks_mut(channels) {
-            if !is_ready || self.samples.len() < 2 {
-                if is_ready {
+            let next = if ready { self.samples.pop() } else { None };
+            let Some((mut left, mut right)) = next else {
+                if ready {
                     self.underruns.add(1);
-                    self.ready.store(false, Ordering::Release);
+                    ready = false;
                 }
                 // Smooth fade down on underrun to prevent harsh step clicks
                 let current_fade = f32::from_bits(self.fade.load(Ordering::Relaxed));
@@ -238,7 +221,11 @@ impl PcmBuffer {
                     let last_l = f32::from_bits(self.last_left.load(Ordering::Relaxed)) * new_fade;
                     let last_r = f32::from_bits(self.last_right.load(Ordering::Relaxed)) * new_fade;
                     frame.fill(T::from_sample(0.0));
-                    frame[0] = T::from_sample(if channels == 1 { (last_l + last_r) * 0.5 } else { last_l });
+                    frame[0] = T::from_sample(if channels == 1 {
+                        (last_l + last_r) * 0.5
+                    } else {
+                        last_l
+                    });
                     if channels > 1 {
                         frame[1] = T::from_sample(last_r);
                     }
@@ -246,7 +233,7 @@ impl PcmBuffer {
                     frame.fill(T::from_sample(0.0));
                 }
                 continue;
-            }
+            };
 
             // Smooth fade up only if recovering from an underrun
             let has_underruns = self.underruns.get() > 0;
@@ -263,15 +250,10 @@ impl PcmBuffer {
                 1.0
             };
 
-            let mut left = self.samples.pop_front().unwrap();
-            let mut right = self.samples.pop_front().unwrap();
-
             // Clock drift adjustment: gently skip 1 stereo frame every 512 frames if queue is overflowing
-            let q_len = self.samples.len();
             let drift = self.drift_counter.fetch_add(1, Ordering::Relaxed);
-            if drift % 512 == 0 && q_len > target_high && q_len >= 4 {
-                let _ = self.samples.pop_front();
-                let _ = self.samples.pop_front();
+            if drift % 512 == 0 && self.samples.len() > target_high {
+                let _ = self.samples.pop();
             }
 
             self.last_left.store(left.to_bits(), Ordering::Relaxed);
@@ -293,6 +275,7 @@ impl PcmBuffer {
                 frame[1] = T::from_sample(right);
             }
         }
+        self.ready.store(ready, Ordering::Relaxed);
     }
 }
 
@@ -386,6 +369,7 @@ pub struct StartedOutput {
     session: u32,
     device: OutputDevice,
     sample_rate: u32,
+    write_url: String,
 }
 
 impl AudioOutput {
@@ -394,7 +378,7 @@ impl AudioOutput {
         self.0.lock().is_ok_and(|current| current.is_some())
     }
 
-    fn start(&self, id: String, rate: u32) -> Result<StartedOutput, String> {
+    fn start(&self, id: String, rate: u32, port: u16) -> Result<StartedOutput, String> {
         if !(8000..=192000).contains(&rate) {
             return Err("Unsupported playback sample rate".into());
         }
@@ -447,12 +431,14 @@ impl AudioOutput {
         }?;
         stream.play().map_err(|e| e.to_string())?;
         let id = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
+        let token = uuid::Uuid::new_v4();
         let old = self
             .0
             .lock()
             .map_err(|_| "Audio output is busy")?
             .replace(Session {
                 id,
+                token,
                 _stream: stream,
                 buffer,
             });
@@ -461,21 +447,22 @@ impl AudioOutput {
             session: id,
             device: description,
             sample_rate: rate,
+            write_url: format!("http://127.0.0.1:{port}/audio/{token}"),
         })
     }
-    fn write(&self, packet: &[u8]) -> Result<(), String> {
+    fn write(&self, packet: &[u8], token: Option<uuid::Uuid>) -> Result<(), String> {
         if packet.len() < 12 {
             return Err("Invalid audio packet".into());
         }
         let id = u32::from_le_bytes(packet[..4].try_into().unwrap());
-        let buffer = {
-            let current = self.0.lock().map_err(|_| "Audio output is busy")?;
-            let Some(current) = current.as_ref().filter(|s| s.id == id) else {
-                return Ok(()); // Ignore an old route's in-flight packet after a device switch.
-            };
-            current.buffer.clone()
+        let current = self.0.lock().map_err(|_| "Audio output is busy")?;
+        if token.is_some_and(|token| !current.as_ref().is_some_and(|s| s.token == token)) {
+            return Err("Audio route expired".into());
+        }
+        let Some(current) = current.as_ref().filter(|s| s.id == id) else {
+            return Ok(()); // Ignore an old route's in-flight packet after a device switch.
         };
-        buffer.push(&packet[4..])
+        current.buffer.push(&packet[4..])
     }
     fn stop(&self) -> Result<(), String> {
         let old = self.0.lock().map_err(|_| "Audio output is busy")?.take();
@@ -484,18 +471,40 @@ impl AudioOutput {
     }
 }
 
+pub(crate) fn worker_route(audio: AudioOutput) -> axum::Router {
+    use axum::{
+        body::Bytes,
+        extract::{DefaultBodyLimit, Path, State},
+        http::StatusCode,
+        routing::post,
+    };
+    axum::Router::new()
+        .route("/audio/{token}", post(|State(audio): State<AudioOutput>, Path(token): Path<String>, packet: Bytes| async move {
+            let status = match uuid::Uuid::parse_str(&token) {
+                Ok(token) if audio.write(&packet, Some(token)).is_ok() => StatusCode::NO_CONTENT,
+                _ => StatusCode::NOT_FOUND,
+            };
+            (status, [("access-control-allow-origin", "*")])
+        }))
+        .layer(DefaultBodyLimit::max(4 + 32768))
+        .with_state(audio)
+}
+
 #[tauri::command]
 pub async fn desktop_audio_start(
     window: tauri::WebviewWindow,
     audio: tauri::State<'_, AudioOutput>,
+    backend: tauri::State<'_, crate::backend::Backend>,
     device_id: String,
     sample_rate: u32,
 ) -> Result<StartedOutput, String> {
     super::verify_main(&window)?;
     let audio = audio.inner().clone();
-    let started = tauri::async_runtime::spawn_blocking(move || audio.start(device_id, sample_rate))
-        .await
-        .map_err(|e| e.to_string())??;
+    let port = backend.port;
+    let started =
+        tauri::async_runtime::spawn_blocking(move || audio.start(device_id, sample_rate, port))
+            .await
+            .map_err(|e| e.to_string())??;
     #[cfg(windows)]
     crate::memory::sync_webview_memory(&window);
     Ok(started)
@@ -508,7 +517,7 @@ pub fn desktop_audio_write(
 ) -> Result<(), String> {
     super::verify_main(&window)?;
     match request.body() {
-        tauri::ipc::InvokeBody::Raw(bytes) => audio.write(bytes),
+        tauri::ipc::InvokeBody::Raw(bytes) => audio.write(bytes, None),
         _ => Err("Expected binary PCM".into()),
     }
 }
@@ -534,17 +543,15 @@ pub fn desktop_audio_status(
         return Ok(serde_json::json!({"active":false}));
     };
     let err = current.buffer.error.lock().ok().and_then(|e| e.clone());
-    Ok(
-        serde_json::json!({
-            "active": true,
-            "session": current.id,
-            "framesWritten": current.buffer.frames_written.get(),
-            "framesPlayed": current.buffer.frames_played.get(),
-            "queuedFrames": current.buffer.samples.len() / 2,
-            "underruns": current.buffer.underruns.get(),
-            "error": err
-        }),
-    )
+    Ok(serde_json::json!({
+        "active": true,
+        "session": current.id,
+        "framesWritten": current.buffer.frames_written.get(),
+        "framesPlayed": current.buffer.frames_played.get(),
+        "queuedFrames": current.buffer.samples.len(),
+        "underruns": current.buffer.underruns.get(),
+        "error": err
+    }))
 }
 
 #[cfg(test)]
@@ -556,7 +563,7 @@ mod tests {
     #[test]
     fn pcm_is_stereo_and_not_lossily_encoded() {
         let mut queue = PcmBuffer::new(8000);
-        queue.preroll = 2;
+        queue.preroll = 1;
         queue
             .push(&bytes(&[0.12345678, -0.8765432, 0.5, -0.5]))
             .unwrap();
@@ -572,17 +579,59 @@ mod tests {
         let mut output = [1.0f32; 200];
         queue.render(&mut output, 2);
         assert_eq!(output, [0.0; 200]);
-        queue.push(&bytes(&vec![0.25; queue.capacity])).unwrap();
+        queue.push(&bytes(&vec![0.25; queue.capacity * 2])).unwrap();
         assert_eq!(queue.samples.len(), queue.capacity);
         queue.render(&mut output, 2);
         assert_eq!(output, [0.25; 200]);
+    }
+    #[test]
+    fn one_starvation_event_waits_for_preroll_then_resumes_continuously() {
+        let mut queue = PcmBuffer::new(8000);
+        queue.preroll = 8;
+        let frames = bytes(&[0.25; 16]);
+        queue.push(&frames).unwrap();
+        queue.render(&mut [0.0f32; 160], 2);
+        assert_eq!(queue.underruns, 1);
+        assert_eq!(queue.frames_played, 8);
+        queue.push(&frames[..32]).unwrap();
+        queue.render(&mut [0.0f32; 16], 2);
+        assert_eq!(queue.frames_played, 8);
+        queue.push(&frames[32..]).unwrap();
+        let mut output = [0.0f32; 16];
+        queue.render(&mut output, 2);
+        assert!(output.iter().all(|sample| *sample > 0.0));
+        assert_eq!(queue.frames_played, 16);
+        assert_eq!(queue.underruns, 1);
+    }
+    #[test]
+    fn overflow_during_consumption_preserves_order_and_stereo_pairs() {
+        let queue = SamplesQueue::new(16);
+        std::thread::scope(|threads| {
+            let writer = threads.spawn(|| {
+                for index in 1..=32768 {
+                    let sample = index as f32 / 32768.0;
+                    queue.push(&bytes(&[sample, -sample]));
+                }
+            });
+            let mut last = 0.0;
+            while last < 1.0 {
+                if let Some((left, right)) = queue.pop() {
+                    assert!(left > last);
+                    assert_eq!(left, -right);
+                    last = left;
+                } else if writer.is_finished() {
+                    // The producer may have completed just after the empty read.
+                    assert!(queue.len() > 0);
+                }
+            }
+        });
     }
     #[test]
     fn invalid_and_nonfinite_packets_cannot_reach_the_device() {
         let mut queue = PcmBuffer::new(8000);
         assert!(queue.push(&[0; 7]).is_err());
         assert!(queue.push(&vec![0; 40000]).is_err());
-        queue.preroll = 2;
+        queue.preroll = 1;
         queue
             .push(&bytes(&[f32::NAN, f32::INFINITY, 2.0, -2.0]))
             .unwrap();
@@ -593,7 +642,7 @@ mod tests {
     #[test]
     fn mono_downmix_and_extra_channels_are_defined() {
         let mut queue = PcmBuffer::new(8000);
-        queue.preroll = 2;
+        queue.preroll = 1;
         queue.push(&bytes(&[0.5, -0.25])).unwrap();
         let mut mono = [0.0f32; 1];
         queue.render(&mut mono, 1);
@@ -608,7 +657,8 @@ mod tests {
         let output = AudioOutput::default();
         let mut packet = 999u32.to_le_bytes().to_vec();
         packet.extend(bytes(&[0.25, -0.25]));
-        assert!(output.write(&packet).is_ok());
+        assert!(output.write(&packet, None).is_ok());
+        assert!(output.write(&packet, Some(uuid::Uuid::new_v4())).is_err());
         assert!(output.stop().is_ok());
     }
 }
