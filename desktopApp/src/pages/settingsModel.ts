@@ -965,6 +965,26 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
         ),
         toggle('show_queue_history', 'showQueueHistory', t('show_queue_history_subtitle')),
         toggle('hide_song_status', 'hideSongStatus', t('hide_song_status_subtitle')),
+        {
+          ...toggle(
+            'smart_version_alignment',
+            'smartVersionAlignment',
+            t('smart_version_alignment_subtitle'),
+          ),
+          keywords: t('advanced_options'),
+        },
+        {
+          id: 'show_nerd_stats',
+          title: t('show_nerd_stats'),
+          keywords: `${t('advanced_options')} codec bitrate sample rate khz bit depth debug telemetry`,
+          control: {
+            kind: 'toggle',
+            label: t('show_nerd_stats'),
+            detail: t('show_nerd_stats_subtitle'),
+            checked: player.showNerdStats,
+            onChange: player.setShowNerdStats,
+          },
+        },
       ],
     },
     {
@@ -979,29 +999,6 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
           control: choice(t('app_language'), p.language, LANGUAGES, (value) => {
             void set({ language: value }).catch((error) => setMessage(String(error)));
           }),
-        },
-      ],
-    },
-    {
-      id: 'advanced_options',
-      title: t('advanced_options'),
-      rows: [
-        toggle(
-          'smart_version_alignment',
-          'smartVersionAlignment',
-          t('smart_version_alignment_subtitle'),
-        ),
-        {
-          id: 'show_nerd_stats',
-          title: t('show_nerd_stats'),
-          keywords: 'codec bitrate sample rate khz bit depth debug telemetry',
-          control: {
-            kind: 'toggle',
-            label: t('show_nerd_stats'),
-            detail: t('show_nerd_stats_subtitle'),
-            checked: player.showNerdStats,
-            onChange: player.setShowNerdStats,
-          },
         },
       ],
     },

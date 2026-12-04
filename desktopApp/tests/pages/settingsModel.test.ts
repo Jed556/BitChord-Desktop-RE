@@ -124,7 +124,9 @@ describe('desktop settings visibility and actions', () => {
       'your_data',
       'miscellaneous',
       'language',
-      'advanced_options',
+    ]);
+    expect(filterSettings(sections, 'advanced')).toMatchObject([
+      { id: 'miscellaneous', rows: [{ id: 'smart_version_alignment' }, { id: 'show_nerd_stats' }] },
     ]);
     for (const row of overview[2]!.rows) {
       expect(row.to).toBe(`/settings/${row.id}`);
