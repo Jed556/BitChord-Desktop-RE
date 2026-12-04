@@ -4,13 +4,15 @@
   import PlaylistSkeleton from '@/components/music/PlaylistSkeleton.svelte';
   import TrackSkeleton from '@/components/music/TrackSkeleton.svelte';
   import { playList, shuffleList } from '@/components/music/play';
-  import { usePlaylist, useYouTubeReady } from '@/data/music/queries';
+  import { usePlaylist, useRemoveFromPlaylist, useSignedIn, useYouTubeReady } from '@/data/music/queries';
   import { useArtworkColor } from '@/lib/artworkColor';
   import { usePageTint } from '@/lib/usePageTint';
   import { detailFooter } from './pageStyles';
   let { id }: { id: string } = $props();
   const status = useYouTubeReady(),
     playlist = usePlaylist(() => id);
+  const signedIn = useSignedIn();
+  const remove = useRemoveFromPlaylist();
   const header = $derived(playlist.data?.pages[0]?.header ?? null),
     tracks = $derived(playlist.data?.pages.flatMap((page) => page.tracks) ?? []);
   const color = useArtworkColor(() => header?.thumbnail);
@@ -63,7 +65,10 @@
         context,
       )}
   />
-  <TrackList {tracks} variant="playlist" {onNearEnd} {source} />
+  <TrackList {tracks} variant="playlist" {onNearEnd} {source}
+    onRemove={signedIn.current && header.editable && id.replace(/^VL/, '') !== 'LM'
+      ? (track) => remove.mutateAsync({ playlistId: id, videoId: track.videoId, setVideoId: track.setVideoId })
+      : undefined} />
   {#if playlist.isFetchingNextPage}<TrackSkeleton count={5} />{/if}
   {#if playlist.isFetchNextPageError}<div
       class="flex items-center justify-center gap-2.5 px-(--body-gutter) pt-6 pb-10 type-callout text-secondary"

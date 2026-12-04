@@ -473,7 +473,7 @@ export function mapPlaylist(
           item.icon_type === 'EDIT' ||
           item.icon_type === 'DELETE' ||
           item.endpoint?.payload?.actions?.some((a: any) =>
-            String(a?.action ?? '').includes('REMOVE'),
+            a?.action === 'ACTION_REMOVE_VIDEO',
           ),
       ),
     ) ||
@@ -489,7 +489,7 @@ export function mapPlaylist(
   return {
     id,
     ...info,
-    editable: isEditable || info.library === null,
+    editable: isEditable,
     tracks: playlist.items.map(mapTrack).filter((t): t is Track => !!t),
   };
 }

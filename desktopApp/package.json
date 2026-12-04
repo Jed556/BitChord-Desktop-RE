@@ -2,7 +2,7 @@
   "name": "@bitchord/desktop-app",
   "private": true,
   "type": "module",
-  "version": "1.12.4",
+  "version": "1.12.5",
   "scripts": {
     "dev": "tauri dev",
     "dev:frontend": "vite",

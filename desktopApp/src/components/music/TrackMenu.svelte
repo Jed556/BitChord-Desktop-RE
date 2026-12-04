@@ -7,9 +7,15 @@
   import { TRACK_MENU_CONTEXT_EVENT, type TrackMenuPoint } from './trackMenuContext';
   let {
     track,
+    onRemove,
     queueIndex,
     class: className = '',
-  }: { track: Track; queueIndex?: number; class?: string } = $props();
+  }: {
+    track: Track;
+    onRemove?: (track: Track) => Promise<void>;
+    queueIndex?: number;
+    class?: string;
+  } = $props();
   let anchor = $state<HTMLElement | null>(null),
     point = $state<TrackMenuPoint | null>(null),
     trigger = $state<HTMLButtonElement>(),
@@ -52,6 +58,7 @@
 >
 {#if anchor}<Menu {anchor} {point} onClose={close} label={track.title}
     ><TrackMenuContent
+      {onRemove}
       {track}
       {queueIndex}
       onClose={close}

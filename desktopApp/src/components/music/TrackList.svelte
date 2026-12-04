@@ -8,6 +8,7 @@
   import { playList, playTrack } from './play';
   let {
     tracks,
+    onRemove,
     variant = 'playlist',
     fallbackArtwork,
     fallbackArtists,
@@ -15,6 +16,7 @@
     source = null,
   }: {
     tracks: Track[];
+    onRemove?: (track: Track) => Promise<void>;
     variant?: 'album' | 'playlist';
     fallbackArtwork?: string | null;
     fallbackArtists?: ArtistRef[];
@@ -123,6 +125,7 @@
             <TrackRow
               track={tracks[item.index]!}
               {variant}
+              {onRemove}
               position={item.index + 1}
               {fallbackArtwork}
               onPlayRow={() => playRow(item.index)}
@@ -132,6 +135,7 @@
     {:else}{#each tracks as track, i (`${track.videoId}-${i}`)}<TrackRow
           {track}
           {variant}
+          {onRemove}
           position={i + 1}
           {fallbackArtwork}
           onPlayRow={() => playRow(i)}

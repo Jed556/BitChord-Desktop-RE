@@ -371,13 +371,24 @@
   .desktop-expanded-scrubber-fill {
   background: rgba(255, 255, 255, 0.85);
 }
+.music-detail-header {
+  display: grid;
+  grid-template-columns: clamp(92px, 25%, 240px) minmax(0, 1fr);
+  grid-template-areas: 'artwork headings' 'artwork description' 'artwork actions';
+  align-content: center;
+  align-items: center;
+  grid-template-rows: 1fr auto 1fr;
+  column-gap: clamp(14px, 3vw, 34px);
+  margin: 0 var(--body-gutter) 32px;
+  padding-top: 32px;
+}
+.music-detail-header > .detail-titles { align-self: end; }
+.music-detail-header > .detail-actions { align-self: start; }
 .detail-full-bleed {
   position: relative;
   isolation: isolate;
   margin-inline: 0;
-  padding: clamp(240px, 35vh, 420px) var(--body-gutter) 32px;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: 'headings' 'description' 'actions';
+  padding: 32px var(--body-gutter);
   color-scheme: dark;
   --systemPrimary: #fff;
   --systemSecondary: #ffffffe0;
@@ -394,9 +405,6 @@
   position: absolute;
   inset: 0;
   background: linear-gradient(180deg, #12121212 0%, #12121270 45%, #121212f2 100%);
-}
-.detail-full-bleed [data-detail-artwork] {
-  display: none;
 }
 .detail-full-bleed > :not(.detail-cover-backdrop) {
   position: relative;

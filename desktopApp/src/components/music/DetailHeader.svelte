@@ -41,7 +41,7 @@
 <div
   data-detail-header
   class:detail-full-bleed={$preferences.values.fullBleedDetailArtwork && !!info.thumbnail}
-  class="mx-(--body-gutter) mb-10 grid grid-cols-[auto_minmax(0,1fr)] grid-rows-[auto_1fr_auto] gap-x-[34px] pt-11 [grid-template-areas:'artwork_headings'_'artwork_description'_'artwork_actions'] max-md:grid-cols-[1fr] max-md:grid-rows-[auto] max-md:justify-items-center max-md:pt-4 max-md:text-center max-md:[grid-template-areas:'artwork'_'headings'_'actions'_'description']"
+  class="music-detail-header"
 >
   {#if $preferences.values.fullBleedDetailArtwork && info.thumbnail}
     <div
@@ -52,7 +52,7 @@
   {/if}
   <div
     data-detail-artwork
-    class="relative w-[270px] self-start rounded-artwork-lg shadow-[0_10px_20px_0_var(--radiosityShadowColor)] [grid-area:artwork] max-lg:w-[220px] max-md:w-[min(270px,70vw)]"
+    class="relative w-full rounded-artwork-lg shadow-[0_10px_20px_0_var(--radiosityShadowColor)] [grid-area:artwork]"
   >
     {#if info.thumbnail}<div
         class="absolute inset-0 -z-1 scale-88 opacity-30 blur-[20px] saturate-200"
@@ -62,11 +62,11 @@
       </div>{/if}
     <Artwork url={info.thumbnail} size={226} maxPixels={226} radius="var(--radius-artwork-large)" eager />
   </div>
-  <div class="flex flex-col pt-[37px] [grid-area:headings] max-md:items-center max-md:pt-5">
-    <h1 class="flex items-center type-large-title-emphasized leading-[30px] max-md:justify-center">
+  <div class="detail-titles flex flex-col min-w-0 gap-1 [grid-area:headings]">
+    <h1 class="flex items-center type-large-title-emphasized leading-tight [overflow-wrap:anywhere]">
       {info.title}{#if info.explicit}<ExplicitBadge size={16} />{/if}
     </h1>
-    {#if info.artists.length}<div class="type-large-title leading-[30px] text-primary">
+    {#if info.artists.length}<div class="type-title-3-emphasized text-secondary">
         {#each info.artists as artist, i (`${artist.name}-${i}`)}{@const href = artistHref(
             artist.id,
           )}<span
@@ -80,7 +80,7 @@
     </div>
   </div>
   {#if info.description}<div
-      class="mt-[38px] flex max-w-[440px] items-end type-body-tall text-secondary [grid-area:description] max-md:mt-5"
+      class="mt-2 flex max-w-[440px] items-end type-body-tall text-secondary [grid-area:description]"
     >
       <p class={expanded ? 'min-w-0' : 'min-w-0 line-clamp-3'}>{info.description}</p>
       {#if !expanded && info.description.length > 180}<button
@@ -88,7 +88,7 @@
           onclick={() => (expanded = true)}>MORE</button
         >{/if}
     </div>{/if}
-  <div class="mt-3.5 flex items-center gap-3.5 self-end [grid-area:actions]">
+  <div class="detail-actions mt-3.5 flex flex-wrap items-center gap-2 [grid-area:actions]">
     <button
       class={circle}
       aria-label="Shuffle"
@@ -97,7 +97,7 @@
       disabled={!canPlay}><Shuffle size={18} strokeWidth={2.2} /></button
     >
     <button
-      class="inline-flex h-9 min-w-[150px] items-center justify-center gap-1.5 rounded-[24px] bg-pill-bg px-3 type-title-3-emphasized text-pill disabled:opacity-40 enabled:hover:opacity-90"
+      class="inline-flex h-9 min-w-[min(110px,100%)] items-center justify-center gap-1.5 rounded-[24px] bg-pill-bg px-3 type-title-3-emphasized text-pill disabled:opacity-40 enabled:hover:opacity-90"
       onclick={onPlay}
       disabled={!canPlay}><Transport name="PlayIcon" size={18} /><span>Play</span></button
     >

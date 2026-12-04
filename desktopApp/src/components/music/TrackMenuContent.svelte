@@ -54,11 +54,13 @@
   import { desktop } from '@/desktop/api';
   let {
     track,
+    onRemove,
     queueIndex,
     onClose,
     onOpenInfo,
   }: {
     track: Track;
+    onRemove?: (track: Track) => Promise<void>;
     queueIndex?: number;
     onClose: () => void;
     onOpenInfo: (track: Track) => void;
@@ -68,6 +70,7 @@
     counterpart = $state<Track | null>(null),
     resolvingVersion = $state(false),
     container = $state<HTMLDivElement>(),
+    removing = $state(false),
     problem = $state('');
   const switchView = (next: typeof view) => {
     viewChanged = true;
@@ -393,6 +396,19 @@
             size={14}
           />{/snippet}Add to Playlist</MenuItem
       >
+      {#if onRemove}
+        <MenuItem destructive disabled={removing} onSelect={async () => {
+          removing = true;
+          try {
+            await onRemove?.(track);
+            onClose();
+          } catch (error) {
+            problem = String(error);
+          } finally {
+            removing = false;
+          }
+        }}>{#snippet icon()}<Trash2 size={15} />{/snippet}Remove from Playlist</MenuItem>
+      {/if}
     {/if}
     {#if desktop && !track.videoId.startsWith('bclocal:')}<MenuItem
         disabled={downloaded || noDownload}

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mount, unmount, flushSync, tick } from 'svelte';
+import PlaylistPage from '@/pages/PlaylistPage.svelte';
 import DetailHeader from '@/components/music/DetailHeader.svelte';
 import TrackList from '@/components/music/TrackList.svelte';
 import Artwork from '@/components/music/Artwork.svelte';
@@ -15,9 +16,11 @@ const actions = vi.hoisted(() => ({
   liked: vi.fn(),
   disliked: vi.fn(),
   add: vi.fn(),
+  remove: vi.fn(),
 }));
 const home = vi.hoisted(() => ({
   signedIn: true,
+  editable: true,
   recent: {} as any,
   core: {} as any,
   releases: {} as any,
@@ -43,6 +46,12 @@ vi.mock('@/data/music/queries', () => ({
     home.supplementHook(id, enabled);
     return id === 'FEmusic_new_releases' ? home.releases : home.discovery;
   },
+  usePlaylist: () => ({
+    data: { pages: [{ header: { ...header, editable: home.editable }, tracks: [
+      { ...track('duplicate'), setVideoId: 'first' }, { ...track('duplicate'), setVideoId: 'second' },
+    ] }] },
+  }),
+  useRemoveFromPlaylist: () => ({ mutateAsync: actions.remove }),
   useSetListSaved: () => ({ mutate: actions.save, isPending: false }),
   useLikeStatus: () => ({ data: 'INDIFFERENT', isPending: false }),
   useSetLiked: () => ({ mutate: actions.liked }),
@@ -138,6 +147,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.removeItem('bitchord.homeRecentsViewType');
   home.signedIn = true;
+  home.editable = true;
   home.core = { data: { pages: [{ data: [] }] }, refetch: vi.fn() };
   home.recent = { data: { pages: [{ data: { tracks: [track('recent')] } }] }, refetch: vi.fn() };
   home.releases = { data: { shelves: [] }, refetch: vi.fn() };
@@ -164,6 +174,33 @@ function click(element: HTMLElement) {
 }
 
 describe('playlist header and track interactions', () => {
+  it('removes the selected playlist entry when a song appears twice', async () => {
+    actions.remove.mockRejectedValueOnce(new Error('Edit failed')).mockResolvedValueOnce(undefined);
+    app = mount(PlaylistPage, { target, props: { id: 'VL-test' } });
+    flushSync();
+    click(target.querySelectorAll<HTMLButtonElement>('[data-track-menu-trigger]')[1]!);
+    click(button('Remove from Playlist', document));
+    await vi.waitFor(() => {
+      expect(document.querySelector('[role="alert"]')?.textContent).toContain('Edit failed');
+    });
+    click(button('Remove from Playlist', document));
+    expect(actions.remove).toHaveBeenLastCalledWith({
+      playlistId: 'VL-test', videoId: 'duplicate', setVideoId: 'second',
+    });
+    await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull());
+  });
+  it.each([[false, true, 'VL-test'], [true, false, 'VL-test'], [true, true, 'LM']] as const)(
+    'hides playlist removal with signedIn=%s editable=%s id=%s',
+    (signedIn, editable, id) => {
+      home.signedIn = signedIn;
+      home.editable = editable;
+      app = mount(PlaylistPage, { target, props: { id } });
+      flushSync();
+      click(target.querySelector<HTMLButtonElement>('[data-track-menu-trigger]')!);
+      expect(document.querySelector('[role="menu"]')).not.toBeNull();
+      expect(document.querySelector('[role="menu"]')?.textContent).not.toContain('Remove from Playlist');
+    },
+  );
   it('places account Recents before core and supplementary Home shelves', () => {
     const shelf = (title: string) => ({
       title,

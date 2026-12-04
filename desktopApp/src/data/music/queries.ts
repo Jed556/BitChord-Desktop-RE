@@ -458,38 +458,11 @@ export function useRemoveFromPlaylist() {
       videoId: string;
       setVideoId?: string | null;
     }) => removeFromPlaylist(playlistId, videoId, setVideoId),
-    onMutate: async ({ playlistId, videoId, setVideoId }) => {
-      const keys = [
-        ['music', 'playlist', playlistId],
-        ['music', 'playlist', `VL${playlistId.replace(/^VL/, '')}`],
-        ['music', 'playlist', playlistId.replace(/^VL/, '')],
-      ];
-      for (const queryKey of keys) {
-        queryClient.setQueriesData<InfiniteData<PlaylistChunk>>(
-          { queryKey },
-          (data) =>
-            data && {
-              ...data,
-              pages: data.pages.map((chunk) => ({
-                ...chunk,
-                tracks: chunk.tracks.filter((t) =>
-                  setVideoId && t.setVideoId
-                    ? t.setVideoId !== setVideoId
-                    : t.videoId !== videoId,
-                ),
-              })),
-            },
-        );
-      }
-    },
-    onSettled: (_data, _error, { playlistId }) => {
-      void queryClient.invalidateQueries({ queryKey: ['music', 'playlist', playlistId] });
-      void queryClient.invalidateQueries({
-        queryKey: ['music', 'playlist', `VL${playlistId.replace(/^VL/, '')}`],
-      });
-      void queryClient.invalidateQueries({
-        queryKey: ['music', 'playlist', playlistId.replace(/^VL/, '')],
-      });
+    onSuccess: async (_data, { playlistId }) => {
+      const id = playlistId.replace(/^VL/, '');
+      await Promise.all([id, `VL${id}`].map((key) =>
+        queryClient.invalidateQueries({ queryKey: ['music', 'playlist', key] }),
+      ));
     },
   }));
 }

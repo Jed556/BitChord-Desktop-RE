@@ -20,11 +20,13 @@
     shelf,
     initialScrollLeft = 0,
     onScroll,
+    onSelect,
     toolbar,
     leadingItem,
     showAllHref,
   }: {
     shelf: Shelf;
+    onSelect?: (index: number) => void;
     initialScrollLeft?: number;
     onScroll?: (left: number) => void;
     toolbar?: Snippet;
@@ -217,7 +219,7 @@
                   isCurrent ? 'bg-key/10' : 'hover:bg-black/4 dark:hover:bg-white/6'
                 }`
               : 'flex w-full min-w-0 flex-col text-start'}
-            onclick={() => open(item)}
+            onclick={() => onSelect ? onSelect(index) : open(item)}
             oncontextmenu={(event) => openContextMenu(event, item)}
             aria-label={item.title}
           >

@@ -13,12 +13,14 @@
   import { albumHref, formatDuration } from './links';
   let {
     track,
+    onRemove,
     variant,
     position,
     fallbackArtwork,
     onPlayRow,
   }: {
     track: Track;
+    onRemove?: (track: Track) => Promise<void>;
     variant: 'album' | 'playlist';
     position: number;
     fallbackArtwork?: string | null;
@@ -146,6 +148,7 @@
         : 'group-focus-within/row:invisible group-hover/row:invisible group-has-[[data-open]]/row:invisible'}
       >{track.unavailable === 'missing' ? 'Not found' : formatDuration(track.durationSec)}</span
     >{#if !track.unavailable}<TrackMenu
+        {onRemove}
         {track}
         class="absolute end-2.5 hidden size-7 place-items-center rounded-full text-key group-focus-within/row:grid group-hover/row:grid hover:bg-quinary data-open:grid"
       />{/if}

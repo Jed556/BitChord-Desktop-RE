@@ -269,7 +269,9 @@ export async function fetchPlaylist(
 ): Promise<{ page: PlaylistPage; more: Paged<Track[]>['next'] }> {
   const yt = await getMusicClient();
   const playlist = await yt.music.getPlaylist(id);
-  return { page: mapPlaylist(id, playlist), more: playlistTracks(playlist).next };
+  // YouTube.js can expose the responsive header nested inside the editable wrapper.
+  const header = playlist.page?.contents_memo?.get('MusicEditablePlaylistDetailHeader')?.[0] ?? playlist.header;
+  return { page: mapPlaylist(id, { header, items: playlist.items }), more: playlistTracks(playlist).next };
 }
 
 /** See All, moods and genres: whatever the browse id renders as. */
@@ -455,7 +457,7 @@ export async function removeFromPlaylist(
   setVideoId?: string | null,
 ): Promise<void> {
   const yt = await getSignedInnertube();
-  await yt.actions.execute('/browse/edit_playlist', {
+  const response = await yt.actions.execute('/browse/edit_playlist', {
     playlistId: playlistId.replace(/^VL/, ''),
     actions: [
       {
@@ -466,6 +468,10 @@ export async function removeFromPlaylist(
     ],
     client: 'YTMUSIC',
   });
+  const status = (response.data as Raw)?.status;
+  if (!response.success || (status && status !== 'STATUS_SUCCEEDED')) {
+    throw new Error('YouTube Music could not remove this song from the playlist.');
+  }
 }
 
 /**

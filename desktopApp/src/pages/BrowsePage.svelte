@@ -13,6 +13,11 @@
   import type { MusicItem, Shelf, Track } from '@/data/music/types';
   import { usePlayer } from '@/state/player';
   import { navigate } from '@/routes';
+  import { useArtworkColor } from '@/lib/artworkColor';
+  import { usePageTint } from '@/lib/usePageTint';
+  import DetailHeader from '@/components/music/DetailHeader.svelte';
+  import SongShelf from '@/components/music/Shelf.svelte';
+  import { playList, shuffleList } from '@/components/music/play';
   import Shelves from '@/components/music/Shelves.svelte';
   import TrackList from '@/components/music/TrackList.svelte';
   import Artwork from '@/components/music/Artwork.svelte';
@@ -27,6 +32,7 @@
     meta?: string;
     description?: string | null;
     artwork?: string | null;
+    topSongsLink?: Shelf['seeAll'];
     tracks: Track[];
     shelves: Shelf[];
     grid: MusicItem[];
@@ -57,7 +63,8 @@
         const data = await fetchArtist(id);
         return {
           title: data.name,
-          meta: data.audience ?? '',
+          meta: [data.monthlyListenerCount, data.audience].filter(Boolean).join(' · '),
+          topSongsLink: data.topSongsSeeAll,
           description: data.description,
           artwork: data.heroImage,
           tracks: data.topSongs,
@@ -127,7 +134,19 @@
     staleTime: 10 * 60_000,
   }));
   const header = $derived(query.data?.pages[0]);
+  const artistColor = useArtworkColor(() => kind === 'artist' ? header?.artwork : null);
+  usePageTint(() => artistColor.current);
   const tracks = $derived(query.data?.pages.flatMap((page) => page.tracks) ?? []);
+  const topSongs = $derived<Shelf>({
+    title: 'Top Songs',
+    layout: 'tracks',
+    strapline: null,
+    seeAll: header?.topSongsLink ?? null,
+    items: kind === 'artist' ? tracks.map((track) => ({
+      ...track, id: track.videoId, kind: track.musicVideo ? 'video' : 'song',
+      wide: false, subtitle: track.artists.map((artist) => artist.name).join(', '),
+    })) : [],
+  });
   const shelves = $derived(query.data?.pages.flatMap((page) => page.shelves) ?? []);
   const gridItems = $derived.by(() => {
     const seen = new Set<string>();
@@ -223,7 +242,18 @@
       <ChevronLeft size={16} strokeWidth={2.3} />Library
     </a>
   </div>{/if}
-{#if !loading || !['album', 'artist'].includes(kind)}<div class="detail-heading">
+{#if kind === 'artist'}
+  {#if header}
+    <DetailHeader info={{
+      title: header.title, thumbnail: header.artwork ?? null, subtitle: 'Artist',
+      meta: header.meta ?? '', description: header.description ?? null,
+      artists: [], explicit: false, library: null,
+    }} canPlay={!!tracks.length}
+      onPlay={() => playList(tracks, 0, { source })}
+      onShuffle={() => shuffleList(tracks, { source })}
+    />
+  {/if}
+{:else if !loading || kind !== 'album'}<div class="detail-heading">
     {#if header?.artwork}<Artwork url={header.artwork} title={header.title} size={226} maxPixels={226} />{/if}
     <div class="detail-heading-content">
       {#if kind !== 'library'}<p class="eyebrow">{kind === 'liked' ? 'Your library' : kind}</p>{/if}
@@ -249,8 +279,10 @@
     empty={!!header && !tracks.length && !shelves.length && !gridItems.length}
     retry={() => query.refetch()}
   />{/if}
-{#if header?.description}<p class="description">{header.description}</p>{/if}
-{#if tracks.length}<TrackList
+{#if kind !== 'artist' && header?.description}<p class="description">{header.description}</p>{/if}
+{#if kind === 'artist' && tracks.length}
+  {#key id}<SongShelf shelf={topSongs} onSelect={(index) => playList(tracks, index, { source })} />{/key}
+{:else if tracks.length}<TrackList
     {tracks}
     {source}
     variant={kind === 'album' ? 'album' : 'playlist'}
