@@ -1,11 +1,9 @@
-import { downloadsAllowed, sourceVerificationIssue, type Source } from './sources';
+import { downloadsAllowed, type Source } from './sources';
 
 export const jioSaavnWarning = 'May match the wrong version of a song. Enable at your own risk.';
 
 export function sourceDetails(source: Source): string {
   if (source.kind === 'jiosaavn') return jioSaavnWarning;
-  const issue = sourceVerificationIssue(source);
-  if (issue) return issue;
   const manifest = source.manifest;
   const identity = [
     manifest?.name || source.name,

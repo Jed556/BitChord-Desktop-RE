@@ -404,7 +404,7 @@ export function addonQualityOptions(source: Source): { value: string; label: str
 }
 
 export const ADDON_VERIFICATION_UNAVAILABLE =
-  'This add-on requires official Android app verification, which is unavailable on desktop.';
+  'This add-on requires official app verification, which is unavailable on desktop.';
 export function sourceVerificationIssue(source: Source): string | null {
   const flag = source.manifest?.bitchordAuth;
   return source.kind === 'addon' && manifestFlag(flag)

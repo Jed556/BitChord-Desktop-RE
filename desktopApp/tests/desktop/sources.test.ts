@@ -189,12 +189,12 @@ describe('v1.9.1 add-on compatibility', () => {
     expect(sourceParams(source, 'LOW').quality).toBe('low');
     expect(addonQualityOptions(source).map((q) => q.value)).toEqual(['lossless', 'high', 'low']);
   });
-  it('skips declared Android verification and remembers a server challenge', async () => {
+  it('skips declared official app verification and remembers a server challenge', async () => {
     const protectedSource = {
       ...bluebit,
       manifest: { ...bluebit.manifest!, bitchordAuth: 'true' },
     };
-    await expect(searchSource(protectedSource, 'Song')).rejects.toThrow(/Android/);
+    await expect(searchSource(protectedSource, 'Song')).rejects.toThrow(/official app verification/);
     expect(nativeJson).not.toHaveBeenCalled();
     vi.mocked(nativeJson).mockRejectedValueOnce(
       Object.assign(new Error('Android verification required'), {
@@ -202,8 +202,8 @@ describe('v1.9.1 add-on compatibility', () => {
       }),
     );
     await expect(searchSource(bluebit, 'Song')).rejects.toThrow(/verification/);
-    expect(sourceVerificationIssue(bluebit)).toContain('Android');
-    await expect(searchSource(bluebit, 'Another song')).rejects.toThrow(/Android/);
+    expect(sourceVerificationIssue(bluebit)).toContain('official app verification');
+    await expect(searchSource(bluebit, 'Another song')).rejects.toThrow(/official app verification/);
     expect(nativeJson).toHaveBeenCalledOnce();
   });
   it('rejects preview-sized streams conservatively and accepts unknown measurements', () => {

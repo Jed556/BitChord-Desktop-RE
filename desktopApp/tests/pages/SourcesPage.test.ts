@@ -79,6 +79,22 @@ it('renders source versions, capability text and both download-policy icons', as
   expect(vi.mocked(nativeJson).mock.calls.every(([url]) => !url.includes('jiosaavn'))).toBe(true);
 });
 
+it('shows official app verification details in the compact warning tooltip', async () => {
+  const manifest = { ...addon.manifest!, bitchordAuth: true };
+  vi.mocked(nativeJson).mockResolvedValue(manifest);
+  useSources.setState({ sources: [{ ...addon, manifest }] });
+  flushSync();
+  const row = target.querySelector('[data-reorder-id="studio"]');
+  expect(row?.querySelector('[role="status"]')?.textContent).toBe('Studio Hi-Fi v1.0.3 · FLAC · Lossless · Hi-Res');
+  const warning = row?.querySelector('[title]');
+  expect(warning?.previousElementSibling?.textContent?.trim()).toBe('Downloads allowed');
+  expect(warning?.textContent?.trim()).toBe('Official App Only');
+  expect(warning?.querySelector('svg')).toBeTruthy();
+  expect(warning?.getAttribute('title')).toBe(
+    'This add-on requires official app verification, which is unavailable on desktop.',
+  );
+});
+
 it('keeps output and outdated warnings visible while blocked, then probes after switching to USB', async () => {
   await vi.waitFor(() => expect(target.textContent).toContain('Studio Hi-Fi v1.0.3'));
   const manifest = { ...addon.manifest!, checkValidLossless: true };

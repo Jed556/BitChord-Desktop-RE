@@ -16,6 +16,7 @@
   import SettingsRowIcon from '@/desktop/SettingsRowIcon.svelte';
   import { settingsUi } from './settingsStyles';
   import {
+    ADDON_VERIFICATION_UNAVAILABLE,
     addonQualityOptions,
     sourceVerificationIssue,
     sourceOutputIssue,
@@ -226,6 +227,16 @@
           {@const verificationIssue =
             $sources.verificationErrors?.[source.url] ?? sourceVerificationIssue(source)}
           {@const qualities = addonQualityOptions(source)}
+          {@const officialAppOnly = !!verificationIssue || found?.text === ADDON_VERIFICATION_UNAVAILABLE}
+          {@const status = awaitingOutput ??
+            (officialAppOnly ? sourceDetails(source) : source.enabled && ['LOW', 'MEDIUM'].includes(ceiling)
+              ? `Skipped on this ${connection} · quality is ${ceiling.toLowerCase()}`
+              : found
+                ? found.ok
+                  ? sourceDetails(source)
+                  : found.text
+                : null) ??
+            (desktop ? 'Checking…' : sourceDetails(source))}
           <li
             class="relative hairline-[76px] bg-[var(--opaqueShelfBG)]"
             data-reorder-id={source.id}
@@ -240,19 +251,10 @@
               >
                 <span class={dimmed ? 'opacity-40' : ''}><SettingsRowIcon id="source" /></span>
                 <span class={`flex min-w-0 flex-1 flex-col gap-0.5 ${dimmed ? 'opacity-40' : ''}`}>
-                  <span class={title}>{source.name}</span><span
-                    class={`${detail} ${awaitingOutput || verificationIssue || found?.rejected ? '!text-red' : ''}`}
-                    role="status"
-                    >{awaitingOutput ??
-                      verificationIssue ??
-                      (source.enabled && ['LOW', 'MEDIUM'].includes(ceiling)
-                        ? `Skipped on this ${connection} · quality is ${ceiling.toLowerCase()}`
-                        : found
-                          ? found.ok
-                            ? sourceDetails(source)
-                            : found.text
-                          : null) ??
-                      (desktop ? 'Checking…' : sourceDetails(source))}</span
+                  <span class={title}>{source.name}</span>
+                  <span
+                    class={`${detail} ${awaitingOutput || (!officialAppOnly && found?.rejected) ? '!text-red' : ''}`}
+                    role="status">{status}</span
                   >
                   <span class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                     <span class="flex items-center gap-1 type-footnote text-secondary">
@@ -263,6 +265,11 @@
                       {:else}<CloudOff size={14} aria-hidden="true" />{/if}
                       {sourceDownloadDetail(source)}
                     </span>
+                    {#if officialAppOnly}
+                      <span class="flex items-center gap-1 type-footnote text-red" title={ADDON_VERIFICATION_UNAVAILABLE}>
+                        <TriangleAlert size={14} aria-hidden="true" /> Official App Only
+                      </span>
+                    {/if}
                     {#if sourceNeedsUpdate(source)}
                       <span
                         class="flex items-center gap-1 type-footnote text-red"

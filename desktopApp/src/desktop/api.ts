@@ -49,7 +49,7 @@ export async function nativeJson<T>(
   if (response.status === 401 && /\bBitChord\b/i.test(challenge ?? '')) {
     throw Object.assign(
       new Error(
-        'This add-on requires official Android app verification, which is unavailable on desktop.',
+        'This add-on requires official app verification, which is unavailable on desktop.',
       ),
       {
         addonVerificationRequired: true,
