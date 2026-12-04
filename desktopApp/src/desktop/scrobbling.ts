@@ -35,10 +35,14 @@ export async function configureScrobbling(change: Record<string, unknown>) {
     problem: null,
   });
 }
-export async function loginLastfm(usernameOrFinish: string | boolean, password?: string) {
+export async function loginLastfm(
+  usernameOrFinish: string | boolean,
+  password?: string,
+  credentials?: { apiKey: string; apiSecret: string },
+) {
   const args =
     typeof usernameOrFinish === 'string'
-      ? { username: usernameOrFinish, password: password ?? '' }
+      ? { username: usernameOrFinish, password: password ?? '', ...credentials }
       : { finish: usernameOrFinish };
   useScrobbling.setState({
     config: await invoke<ScrobbleState>('desktop_scrobble_login', args),

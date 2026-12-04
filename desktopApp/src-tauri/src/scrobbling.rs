@@ -312,10 +312,21 @@ pub async fn desktop_scrobble_login(
     username: Option<String>,
     password: Option<String>,
     finish: Option<bool>,
+    api_key: Option<String>,
+    api_secret: Option<String>,
 ) -> Result<Value, String> {
     super::verify_main(&window)?;
     let mut c = config(&backend);
     if username.is_some() || password.is_some() {
+        if api_key.is_some() || api_secret.is_some() {
+            for (field, value) in [("apiKey", api_key), ("apiSecret", api_secret)] {
+                let value = value.as_deref().unwrap_or_default().trim();
+                if value.is_empty() || value.len() > 4096 {
+                    return Err("Enter both the Last.fm API key and shared secret".into());
+                }
+                c[field] = json!(value);
+            }
+        }
         let user = username.unwrap_or_default();
         let user = user.trim();
         let pass = password.unwrap_or_default();
@@ -379,6 +390,12 @@ pub async fn desktop_scrobble_login(
         app.opener()
             .open_url(url.as_str(), None::<&str>)
             .map_err(|e| e.to_string())?;
+    }
+    if c["token"].is_null() && c["session"].is_string() {
+        // The session belongs to the API application that issued it. Keep that
+        // pair in the protected account settings when switching desktop builds.
+        c["apiKey"] = json!(resolve_lastfm_api_key(&c));
+        c["apiSecret"] = json!(resolve_lastfm_secret(&c));
     }
     save(&backend, c.clone())?;
     Ok(public_state(&c))

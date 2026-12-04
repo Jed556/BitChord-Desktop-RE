@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { startScrobbling, useScrobbling } from '@/desktop/scrobbling';
+import { loginLastfm, startScrobbling, useScrobbling } from '@/desktop/scrobbling';
 import { invoke } from '@/desktop/api';
 
 const player = vi.hoisted(() => ({
@@ -20,6 +20,20 @@ vi.mock('@/desktop/api', () => ({ invoke: vi.fn() }));
 afterEach(() => {
   vi.restoreAllMocks();
   useScrobbling.setState({ config: null, problem: null });
+});
+
+it('submits the optional API pair with login and preserves the current account on failure', async () => {
+  const before = useScrobbling.getState().config;
+  vi.mocked(invoke).mockRejectedValueOnce(new Error('Invalid API key'));
+  await expect(loginLastfm('listener', 'password', { apiKey: 'key', apiSecret: 'secret' }))
+    .rejects.toThrow('Invalid API key');
+  expect(invoke).toHaveBeenCalledWith('desktop_scrobble_login', {
+    username: 'listener',
+    password: 'password',
+    apiKey: 'key',
+    apiSecret: 'secret',
+  });
+  expect(useScrobbling.getState().config).toBe(before);
 });
 
 it('reports each queue entry using loaded metadata and elapsed playhead time', async () => {

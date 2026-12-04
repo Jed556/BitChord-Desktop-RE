@@ -76,6 +76,8 @@
     token = $state(''),
     username = $state(''),
     password = $state(''),
+    apiKey = $state(''),
+    apiSecret = $state(''),
     pending = $state(false),
     modalError = $state(''),
     error = $state('');
@@ -212,6 +214,8 @@
     },
   ];
   const openModal = (kind: 'channels' | 'listenbrainz' | 'lastfm') => {
+    apiKey = '';
+    apiSecret = '';
     modal = kind;
     modalError = '';
     token = '';
@@ -222,6 +226,8 @@
     if (pending) return;
     modal = null;
     modalError = '';
+    apiKey = '';
+    apiSecret = '';
     token = '';
     username = '';
     password = '';
@@ -241,8 +247,10 @@
     const user = username.trim();
     if (pending || !user || !password) return;
     void runModal(async () => {
-      await loginLastfm(user, password);
+      await loginLastfm(user, password, c?.lastfmConfigured ? undefined : { apiKey, apiSecret });
       modal = null;
+      apiKey = '';
+      apiSecret = '';
       username = '';
       password = '';
     });
@@ -420,9 +428,9 @@
         <div class={separator}></div>
         <AccountRow
           title="Last.fm"
-          detail={c?.lastfmConnected ? `Signed in as ${c.lastfmName ?? 'User'}` : 'Tap to sign in'}
+          detail={c && !c.lastfmConfigured ? 'API credentials required · Tap to set up' : c?.lastfmConnected ? `Signed in as ${c.lastfmName ?? 'User'}` : 'Tap to sign in'}
           onSelect={() => {
-            if (c?.lastfmConnected) {
+            if (c?.lastfmConnected && c.lastfmConfigured) {
               void configure({ disconnectLastfm: true, lastfmEnabled: false });
             } else {
               openModal('lastfm');
@@ -432,10 +440,10 @@
               class="size-6 text-primary flex-none"
             />{/snippet}{#snippet trailing()}<M3Switch
               label="Toggle Last.fm"
-              checked={!!(c?.lastfmConnected && c?.lastfmEnabled)}
+              checked={!!(c?.lastfmConfigured && c.lastfmConnected && c.lastfmEnabled)}
               disabled={pending}
               onChange={(checked) => {
-                if (checked && !c?.lastfmConnected) openModal('lastfm');
+                if (checked && (!c?.lastfmConnected || !c.lastfmConfigured)) openModal('lastfm');
                 else void configure({ lastfmEnabled: checked });
               }}
             />{/snippet}</AccountRow
@@ -630,7 +638,7 @@
       <div class="px-5 pt-[22px] pb-3.5 text-center">
         <h3 class="type-title-2-emphasized text-primary">Last.fm login</h3>
         <p class={`mt-1.5 type-body-tall ${modalError ? 'text-red' : 'text-secondary'}`}>
-          {modalError || 'Sign in with your Last.fm account to enable scrobbling.'}
+          {modalError || (c?.lastfmConfigured ? 'Sign in with your Last.fm account to enable scrobbling.' : 'Enter your Last.fm API application credentials and sign in to enable scrobbling.')}
         </p>
       </div>
       <form
@@ -640,6 +648,10 @@
         }}
       >
         <div class="px-4 pb-4 space-y-2">
+          {#if !c?.lastfmConfigured}
+            <input type="text" required aria-label="API key" placeholder="API key" spellcheck="false" disabled={pending} class={pillInput} bind:value={apiKey} />
+            <input type="password" required aria-label="Shared secret" placeholder="Shared secret" autocomplete="off" disabled={pending} class={pillInput} bind:value={apiSecret} />
+          {/if}
           <input
             type="text"
             autocomplete="username"
