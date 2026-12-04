@@ -26,7 +26,7 @@ use tauri_plugin_opener::OpenerExt;
 pub const PROFILE_ID: [u8; 16] = [
     0x42, 0x69, 0x74, 0x43, 0x68, 0x6f, 0x72, 0x64, 0x54, 0x61, 0x75, 0x72, 0x69, 0x31, 0x38, 0x31,
 ];
-pub const WEBVIEW_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,BackForwardCache,Prerender2,OptimizationHints,MediaRouter,Translate,AutofillServerCommunication,InterestFeedContentSuggestions,OptimizationGuideModelDownloading --disable-component-update --disable-extensions --disable-sync --disable-default-apps --disk-cache-size=33554432 --media-cache-size=16777216 --js-flags=--max-semi-space-size=8";
+pub const WEBVIEW_BROWSER_ARGS: &str = "--disable-features=HardwareMediaKeyHandling,msWebOOUI,msPdfOOUI,msSmartScreenProtection,BackForwardCache,Prerender2,OptimizationHints,MediaRouter,Translate,AutofillServerCommunication,InterestFeedContentSuggestions,OptimizationGuideModelDownloading --disable-component-update --disable-extensions --disable-sync --disable-default-apps --disk-cache-size=33554432 --media-cache-size=16777216 --js-flags=--max-semi-space-size=8";
 static WINDOW_ID: AtomicU64 = AtomicU64::new(1);
 
 struct DesktopPaths {
