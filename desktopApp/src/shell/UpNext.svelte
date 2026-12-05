@@ -158,7 +158,7 @@
 
   const virtualizer = createVirtualizer<HTMLElement, HTMLElement>({
     count: 0,
-    getScrollElement: () => scrollEl,
+    getScrollElement: () => null,
     estimateSize: () => 55,
     overscan: 4,
     initialRect: { width: 400, height: 600 },
@@ -172,7 +172,7 @@
       const inst = get(virtualizer);
       inst.setOptions({
         count: enabled ? list.length : 0,
-        getScrollElement: () => el,
+        getScrollElement: () => (enabled ? el : null),
         estimateSize: (i) => list[i]?.height ?? 55,
         getItemKey: (i) => list[i]?.key ?? i,
         overscan: 4,
@@ -183,6 +183,24 @@
   });
 
   const virtualItems = $derived(virtual ? $virtualizer.getVirtualItems() : []);
+
+  $effect(() => {
+    const el = scrollEl;
+    if (!el) return;
+    // Wait for the virtual list's spacer to render. Later queue edits should
+    // preserve the listener's scroll position until the panel opens again.
+    const frame = requestAnimationFrame(() => {
+      let offset = 0;
+      for (const item of flatItems) {
+        if (item.key === 'heading-now-playing') {
+          el.scrollTop = offset;
+          break;
+        }
+        offset += item.height;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  });
 
   interface PendingDrag {
     at: number;
@@ -392,13 +410,14 @@
 {#snippet renderQueueItem(item: QueueItem)}
   {#if item.kind === 'heading'}
     <h4
-      class={`flex h-[44px] items-center px-2.5 text-sm font-semibold ${item.secondary ? 'text-secondary' : ''}`}
+      style:height={`${item.height}px`}
+      class={`m-0 flex items-center px-2.5 text-sm font-semibold ${item.secondary ? 'text-secondary' : ''}`}
     >
       {item.label}
     </h4>
   {:else if item.kind === 'autoplay-header'}
-    <div class="flex h-[64px] flex-col justify-end px-2.5 pb-2">
-      <h4 class="mb-0.5 flex items-center gap-1.5 type-callout-emphasized">
+    <div style:height={`${item.height}px`} class="flex flex-col justify-end px-2.5 pb-2">
+      <h4 class="m-0 mb-0.5 flex items-center gap-1.5 type-callout-emphasized">
         <InfinityIcon size={14} strokeWidth={2.4} /> AutoPlay
       </h4>
       <p class="type-callout text-secondary">Similar music, from YouTube Music’s radio.</p>
@@ -413,7 +432,8 @@
     <div
       role="listitem"
       data-queue-drop-index={isDropTarget ? at : undefined}
-      class={`queue-row group/row relative grid w-full h-[55px] grid-cols-[40px_minmax(0,1fr)_48px_20px] items-center gap-x-2.5 rounded-row px-2.5 hover:bg-quinary${isDraggable ? ' cursor-grab select-none active:cursor-grabbing' : ''}`}
+      style:height={`${item.height}px`}
+      class={`queue-row group/row relative grid w-full grid-cols-[40px_minmax(0,1fr)_48px_20px] items-center gap-x-2.5 rounded-row px-2.5 hover:bg-quinary${isDraggable ? ' cursor-grab select-none active:cursor-grabbing' : ''}`}
       class:is-dragging={isDraggable && dragFrom === at}
       class:is-over-top={isDraggable &&
         dragOverIndex === at &&

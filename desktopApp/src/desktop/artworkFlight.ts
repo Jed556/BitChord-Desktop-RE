@@ -70,6 +70,7 @@ function createFlight(modal: HTMLElement, options: ArtworkFlightOptions): Flight
     top: '0px',
     left: '0px',
     transformOrigin: 'top left',
+    willChange: 'transform',
     overflow: 'hidden',
     borderRadius: '10px',
     zIndex: 'calc(var(--z-contextual-menus, 1000) - 1)',
@@ -138,13 +139,7 @@ function artworkFrame(flight: Flight, progress: number): Keyframe {
   const y = expanded.top + (mini.top - expanded.top) * progress;
   const sx = 1 + (mini.width / expanded.width - 1) * progress;
   const sy = 1 + (mini.height / expanded.height - 1) * progress;
-  // Keep the visible corner radius consistent as the artwork shrinks.
-  const corner = (10 + (7 - 10) * progress) / Math.min(sx, sy);
-  return {
-    transform: `translate(${x}px, ${y}px) scale(${sx}, ${sy})`,
-    borderRadius: `${corner}px`,
-    boxShadow: `0 18px 36px rgb(0 0 0 / ${(1 - progress) * (4 / 15)})`,
-  };
+  return { transform: `translate(${x}px, ${y}px) scale(${sx}, ${sy})` };
 }
 
 function drawerFrame(flight: Flight, progress: number): Keyframe {
@@ -160,23 +155,21 @@ function setProgress(flight: Flight, progress: number): void {
 }
 
 async function animateTo(flight: Flight, progress: number, duration: number): Promise<boolean> {
-  // Capture the painted frame before cancelling so an interrupted opening,
-  // settling gesture, or close continues from its current position.
-  const modalStyle = getComputedStyle(flight.modal);
-  const modalStart = { transform: modalStyle.transform };
-  const artStyle = flight.element ? getComputedStyle(flight.element) : null;
-  const artStart = artStyle
-    ? {
-        transform: artStyle.transform,
-        borderRadius: artStyle.borderRadius,
-        boxShadow: artStyle.boxShadow,
-      }
-    : null;
+  // A fresh close starts at the expanded cover. Only an interrupted animation
+  // needs its in-between transform sampled from the browser.
+  const interrupted = flight.animations.length > 0;
+  const modalStart = interrupted
+    ? { transform: getComputedStyle(flight.modal).transform }
+    : drawerFrame(flight, flight.progress);
+  const artStart =
+    interrupted && flight.element
+      ? { transform: getComputedStyle(flight.element).transform }
+      : artworkFrame(flight, flight.progress);
   flight.animations.forEach((animation) => animation.cancel());
   const currentRevision = (flight.revision = ++revision);
-  const timing: KeyframeAnimationOptions = { duration, easing: ease, fill: 'forwards' };
+  const timing: KeyframeAnimationOptions = { duration, easing: ease, fill: 'both' };
   flight.animations = [flight.modal.animate([modalStart, drawerFrame(flight, progress)], timing)];
-  if (flight.element && artStart) {
+  if (flight.element) {
     flight.animations.push(
       flight.element.animate([artStart, artworkFrame(flight, progress)], timing),
     );
@@ -197,15 +190,8 @@ export async function flyArtworkOpen(
   cancelArtworkFlight();
   if (reducedMotion(options)) return;
   document.body.setAttribute('data-artwork-docking', 'true');
-  modal.style.transform = `translateY(${modal.clientHeight || window.innerHeight}px)`;
-  const pendingRevision = revision;
-  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  if (pendingRevision !== revision) return;
-  // Measure the expanded destination in its resting position. The off-screen
-  // translation above also shifts its bounding rect by the drawer's height.
-  modal.style.transform = '';
   const flight = createFlight(modal, options);
-  setProgress(flight, 1);
+  flight.progress = 1;
   if (await animateTo(flight, 0, 420)) cancelArtworkFlight();
 }
 

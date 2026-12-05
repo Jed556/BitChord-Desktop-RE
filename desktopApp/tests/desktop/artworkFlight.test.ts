@@ -90,9 +90,8 @@ it('slides the drawer up from the bottom and down again on pill close', async ()
   const scale = startTransform.match(/scale\(([^,]+), ([^)]+)\)/)!;
   expect(Number(scale[1])).toBeCloseTo(0.1);
   expect(Number(scale[2])).toBeCloseTo(0.1);
-  expect(lastFrames(artwork)[1].transform).toBe('translate(100px, 160px) scale(1, 1)');
-  expect(lastFrames(artwork)[0].boxShadow).toContain('/ 0)');
-  expect(lastFrames(artwork)[1].boxShadow).toBe(`0 18px 36px rgb(0 0 0 / ${4 / 15})`);
+  const expandedFrame = { transform: 'translate(100px, 160px) scale(1, 1)' };
+  expect(lastFrames(artwork)[1]).toEqual(expandedFrame);
   finishAnimations();
   await opening;
   expect(modal.style.transform).toBe('');
@@ -101,9 +100,8 @@ it('slides the drawer up from the bottom and down again on pill close', async ()
   const closing = flyArtworkClose(modal, {}, onClosed);
   expect(lastFrames(modal)[1]).toEqual({ transform: 'translateY(800px)' });
   expect(onClosed).not.toHaveBeenCalled();
-  expect(
-    lastFrames(document.querySelector<HTMLElement>('.desktop-artwork-flight')!)[1].boxShadow,
-  ).toContain('/ 0)');
+  const closingArtwork = document.querySelector<HTMLElement>('.desktop-artwork-flight')!;
+  expect(lastFrames(closingArtwork)).toEqual([expandedFrame, { transform: startTransform }]);
   finishAnimations();
   await closing;
   expect(onClosed).toHaveBeenCalledOnce();

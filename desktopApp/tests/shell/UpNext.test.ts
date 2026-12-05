@@ -347,6 +347,40 @@ describe('UpNext', () => {
     expect(target.textContent).not.toContain('Track 2 ');
   });
 
+  it.each([28, 200])(
+    'opens a %i-song queue at Now Playing and preserves manual scrolling',
+    async (length) => {
+      useDesktopPreferences.setState({
+        values: { ...DEFAULT_PREFERENCES, showQueueHistory: true },
+      });
+      const queue = Array.from({ length }, (_, i) => ({
+        entryId: `e${i}`,
+        track: makeTrack(`t${i}`, `Track ${i}`),
+        tier: 'context' as const,
+        source: null,
+      }));
+      usePlayer.setState({ queue, index: 20 });
+
+      async function openQueue() {
+        app = mount(UpNext, { target, props: { variant: 'desktop' } });
+        flushSync();
+        await new Promise(requestAnimationFrame);
+        return target.querySelector<HTMLElement>('[data-player-drag-ignore]')!;
+      }
+
+      const scroller = await openQueue();
+      expect(scroller.scrollTop).toBe(44 + 20 * 55);
+      scroller.scrollTop = 100;
+      usePlayer.setState({ index: 21 });
+      flushSync();
+      await new Promise(requestAnimationFrame);
+      expect(scroller.scrollTop).toBe(100);
+
+      await unmount(app!);
+      expect((await openQueue()).scrollTop).toBe(44 + 21 * 55);
+    },
+  );
+
   it('virtualizes large queues instead of mounting every track row at once', () => {
     const widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400);
     const heightSpy = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(550);
