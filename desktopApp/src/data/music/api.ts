@@ -1,4 +1,4 @@
-import type { YTMusic, YTNodes } from 'youtubei.js/web';
+import type { RawNode, YTMusic, YTNodes } from 'youtubei.js/web';
 import type { Candidate } from '@/playback/queue/builder';
 import { getInnertube, getMusicClient, getSignedInnertube } from '@/playback/youtube/innertube';
 import { isExactArtistMatch, normalizedArtistName } from '@/lib/artistCredits';
@@ -55,48 +55,38 @@ async function orEnd<T>(nextPage: () => Promise<Paged<T>>, empty: T): Promise<Pa
   }
 }
 
-function extractHomeContinuation(feed: YTMusic.HomeFeed): string | null {
-  const page = (
-    feed as unknown as {
-      page?: {
-        continuation_contents?: { continuation?: string | null };
-        contents?: {
-          item?: () => { tabs?: { selected?: boolean; content?: { continuation?: string | null } }[] };
-        };
-      };
-    }
-  ).page;
-  if (!page) return null;
-  if (page.continuation_contents?.continuation) {
-    return page.continuation_contents.continuation;
-  }
-  const tabs = page.contents?.item?.()?.tabs;
-  return tabs?.find((tab) => tab.selected)?.content?.continuation ?? null;
-}
-
-async function homeContinuation(token: string): Promise<Paged<Shelf[]>> {
+async function fetchHomePage(continuation?: string): Promise<Paged<Shelf[]>> {
   const yt = await getMusicClient();
-  const { YTMusic } = await import('youtubei.js/web');
-  const response = await yt.actions.execute('/browse', {
+  const { data } = await yt.actions.execute('/browse', {
     client: 'YTMUSIC',
-    continuation: token,
+    ...(continuation ? { continuation } : { browseId: 'FEmusic_home' }),
   });
-  return homePage(new YTMusic.HomeFeed(response, yt.actions));
-}
-
-export function homePage(feed: YTMusic.HomeFeed): Paged<Shelf[]> {
-  // Extract only the primitive continuation token so TanStack Query does not retain
-  // the raw YouTube.js AST tree in next-page closures across home feed pages.
-  const token = feed.has_continuation ? extractHomeContinuation(feed) : null;
+  const tabs = Array.isArray(data.contents)
+    ? undefined
+    : data.contents?.singleColumnBrowseResultsRenderer?.tabs;
+  const selectedTab = Array.isArray(tabs)
+    ? tabs.find((tab) => tab?.tabRenderer?.selected)?.tabRenderer
+    : undefined;
+  const list: RawNode | undefined =
+    data.continuationContents?.sectionListContinuation ?? selectedTab?.content?.sectionListRenderer;
+  if (!list) {
+    if (continuation && selectedTab && !selectedTab.content) return { data: [], next: null };
+    throw new Error('Could not read the YouTube Music Home feed.');
+  }
+  const more = list.continuations?.[0];
+  const token =
+    more?.nextContinuationData?.continuation ?? more?.reloadContinuationData?.continuation;
   return {
-    data: mapHome(feed),
-    next: token ? () => orEnd(() => homeContinuation(token), []) : null,
+    data: await mapHome(list.contents),
+    next:
+      typeof token === 'string' && token && token !== continuation
+        ? () => orEnd(() => fetchHomePage(token), [])
+        : null,
   };
 }
 
-export async function fetchHome(): Promise<Paged<Shelf[]>> {
-  const yt = await getMusicClient();
-  return homePage(await yt.music.getHomeFeed());
+export function fetchHome(): Promise<Paged<Shelf[]>> {
+  return fetchHomePage();
 }
 
 /** The New page: YouTube Music's Explore, minus its podcast and mood carousels (mappers drop those). */

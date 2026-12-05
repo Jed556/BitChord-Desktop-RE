@@ -31,8 +31,9 @@ const response = (name: string) =>
 const actions = { session: { context: { client: {} } } } as never;
 
 describe('home', () => {
-  it('maps every carousel into a titled shelf with items', () => {
-    const shelves = mapHome(new YTMusic.HomeFeed(response('browse-home'), actions));
+  it('maps every carousel into a titled shelf with items', async () => {
+    const tabs = fixture('browse-home').contents.singleColumnBrowseResultsRenderer.tabs;
+    const shelves = await mapHome(tabs[0].tabRenderer.content.sectionListRenderer.contents);
     expect(shelves.length).toBeGreaterThan(1);
     for (const shelf of shelves) {
       expect(shelf.title).not.toBe('');

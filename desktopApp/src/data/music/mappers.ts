@@ -1,4 +1,4 @@
-import type { YTMusic, YTNodes } from 'youtubei.js/web';
+import type { RawNode, YTMusic, YTNodes } from 'youtubei.js/web';
 import type {
   AlbumPage,
   AlbumRef,
@@ -401,8 +401,49 @@ export function mapShelves(sections: readonly unknown[] | undefined): Shelf[] {
 
 // ---- Pages ---------------------------------------------------------------------
 
-export function mapHome(feed: Pick<YTMusic.HomeFeed, 'sections'>): Shelf[] {
-  return mapShelves(feed.sections);
+function gridItems(value: unknown, items: RawNode[]): void {
+  if (!value || typeof value !== 'object') return;
+  if ('musicResponsiveListItemRenderer' in value || 'musicTwoRowItemRenderer' in value) {
+    items.push(value);
+    return;
+  }
+  for (const child of Object.values(value)) gridItems(child, items);
+}
+
+/** HomeFeed casts the whole list to two shelf types. Read each shelf independently
+ * so a new YouTube layout can't discard its neighbours or the continuation. */
+export async function mapHome(sections: RawNode[] | undefined): Promise<Shelf[]> {
+  const { Parser } = await import('youtubei.js/web');
+  const shelves: Shelf[] = [];
+  for (const section of sections ?? []) {
+    let renderer = section;
+    const grid =
+      section?.musicGridCarouselShelfViewModel ?? section?.musicGridCarouselShelfRenderer;
+    if (grid) {
+      const contents: RawNode[] = [];
+      gridItems(grid.items ?? grid.contents, contents);
+      if (!contents.length) continue;
+      const header = grid.header?.sectionHeaderViewModel;
+      const title = header?.headline ?? header?.title ?? grid.title;
+      renderer = {
+        musicCarouselShelfRenderer: {
+          contents,
+          header: grid.header?.musicCarouselShelfBasicHeaderRenderer
+            ? grid.header
+            : {
+                musicCarouselShelfBasicHeaderRenderer: {
+                  title: title?.content ? { simpleText: title.content } : title,
+                },
+              },
+        },
+      };
+    } else if (!section?.musicCarouselShelfRenderer && !section?.musicShelfRenderer) {
+      continue;
+    }
+    const shelf = mapShelf(Parser.parseItem(renderer));
+    if (shelf?.title) shelves.push(shelf);
+  }
+  return shelves;
 }
 
 /** The "Add to Library" toggle among a header's buttons: a ToggleButton whose endpoint likes a playlist. */
