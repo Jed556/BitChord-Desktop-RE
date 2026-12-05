@@ -225,12 +225,10 @@ export function formatDiscordButtonLabel(
     )
     .slice(0, 32);
 }
-export function nativeActivity(
-  track: DiscordNowPlaying,
+export function discordActivityButtons(
+  track: Pick<DiscordNowPlaying, 'videoId' | 'title' | 'artist' | 'album'>,
   options: DiscordPresenceOptions,
-  quality?: string | null,
 ) {
-  const start = Date.now() - Math.round(track.positionMs / track.playbackRate);
   const buttons: { label: string; url: string }[] = [];
   // Repository track ids aren't YouTube ids, so never publish broken watch links.
   if (options.button1Visible && !track.videoId.startsWith('bcsrc:'))
@@ -243,6 +241,16 @@ export function nativeActivity(
       label: formatDiscordButtonLabel(options.button2Text, DEFAULT_DISCORD_OPTIONS.button2Text, track),
       url: 'https://github.com/Jed556/BitChord-Desktop-RE',
     });
+  return buttons;
+}
+
+export function nativeActivity(
+  track: DiscordNowPlaying,
+  options: DiscordPresenceOptions,
+  quality?: string | null,
+) {
+  const start = Date.now() - Math.round(track.positionMs / track.playbackRate);
+  const buttons = discordActivityButtons(track, options);
   return {
     type: { playing: 0, listening: 2, watching: 3, competing: 5 }[options.activityType],
     details: track.title.slice(0, 128),

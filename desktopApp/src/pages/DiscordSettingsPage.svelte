@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ChevronLeft } from 'lucide-svelte';
+  import { ChevronLeft, Ellipsis } from 'lucide-svelte';
   import {
     useLocalDiscord,
     refreshLocalDiscord,
     discordAudioQualityLine,
-    formatDiscordButtonLabel,
+    discordActivityButtons,
+    resolveDiscordArtwork,
   } from '@/desktop/nativeDiscord';
   import { DEFAULT_DISCORD_OPTIONS, useDiscord, useDiscordOptions } from '@/extension/useDiscord';
   import { getAudio, usePlayer } from '@/state/player';
@@ -60,7 +61,7 @@
     const whole = Math.max(0, Math.floor(sec));
     const mins = Math.floor(whole / 60);
     const rem = whole % 60;
-    return `${mins}:${rem.toString().padStart(2, '0')}`;
+    return `${mins.toString().padStart(2, '0')}:${rem.toString().padStart(2, '0')}`;
   }
 
   let profile = $derived.by(() => {
@@ -79,6 +80,7 @@
     const album = $player.queue[$player.index]?.track.album?.name ?? null;
     if (np) {
       return {
+        videoId: np.videoId,
         title: np.title,
         artist: np.artist,
         album,
@@ -86,10 +88,10 @@
         quality: $localDiscord.showQuality ? discordAudioQualityLine(np.stream) : null,
         elapsed: elapsedSec,
         duration: durationSec > 0 ? durationSec : np.durationSec,
-        isLiveSample: false,
       };
     }
     return {
+      videoId: '',
       title: 'Song Title',
       artist: 'Artist Name',
       album: 'Album',
@@ -97,28 +99,10 @@
       quality: $localDiscord.showQuality ? 'Lossless · FLAC · 16-bit · 44.1 kHz · Stereo' : null,
       elapsed: 64,
       duration: 215,
-      isLiveSample: true,
     };
   });
 
-  let previewButtons = $derived.by(() => {
-    const list: string[] = [];
-    if ($options.options.button1Visible) {
-      list.push(
-        formatDiscordButtonLabel(
-          $options.options.button1Text,
-          'Listen on YouTube Music',
-          previewTrack,
-        ),
-      );
-    }
-    if ($options.options.button2Visible) {
-      list.push(
-        formatDiscordButtonLabel($options.options.button2Text, DEFAULT_DISCORD_OPTIONS.button2Text, previewTrack),
-      );
-    }
-    return list;
-  });
+  let previewButtons = $derived(discordActivityButtons(previewTrack, $options.options));
 </script>
 
 <div class={embedded ? '' : settingsUi.centered}>
@@ -268,71 +252,44 @@
         Button text supports {'{song}'}, {'{artist}'} and {'{album}'}. Your Discord availability
         status stays under Discord’s control.
       </p>
-      <h2 class={settingsUi.sectionHeader}>Preview</h2>
-      <section class={settingsUi.group}>
-        <div class="space-y-3 p-4">
-          <div class="flex items-center justify-between gap-2 text-xs text-secondary">
-            <span class="font-semibold tracking-wide uppercase">
-              {ACTIVITY_VERBS[$options.options.activityType]}
-              {$options.options.activityName.trim() || 'BitChord'}
-            </span>
-            {#if previewTrack.isLiveSample}
-              <span class="rounded bg-white/8 px-1.5 py-0.5 text-[11px]">Sample</span>
-            {/if}
+      <h2 class={settingsUi.sectionHeader}>{$player.nowPlaying ? 'Preview' : 'Sample preview'}</h2>
+      <section aria-label="Discord activity preview" class="@container w-full">
+        <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 rounded-lg bg-[#2c2d32] p-2 text-[#f2f2f3] @min-[360px]:items-start @min-[360px]:gap-x-3 @min-[360px]:rounded-xl @min-[360px]:p-3">
+          <div class="col-span-2 flex items-center justify-between gap-2 text-xs/4 font-semibold">
+            <span>{ACTIVITY_VERBS[$options.options.activityType]} BitChord</span>
+            <Ellipsis size={16} class="me-1 opacity-70 @min-[360px]:hidden" aria-hidden="true" />
           </div>
-          <div class="flex items-center gap-3.5">
-            {#if previewTrack.artworkUrl}
-              <img
-                src={previewTrack.artworkUrl}
-                alt={previewTrack.title}
-                class="size-21 flex-none rounded-lg object-cover bg-white/8"
-              />
-            {:else}
-              <div
-                class="flex size-21 flex-none items-center justify-center rounded-lg bg-white/8 text-secondary"
-              >
-                <AccountIcon name="DiscordIcon" class="size-8 opacity-75" />
+          <img
+            src={previewTrack.artworkUrl || resolveDiscordArtwork(null, null)}
+            alt=""
+            title={previewTrack.quality || undefined}
+            class="size-[60px] rounded-lg bg-white/8 object-cover @min-[360px]:size-[100px]"
+          />
+          <div class="contents @min-[360px]:grid @min-[360px]:gap-1.5">
+            <div class="min-w-0">
+              <div class="truncate text-sm/5 font-bold">{previewTrack.title}</div>
+              <div class="truncate text-xs/4 font-medium">{previewTrack.artist}</div>
+              {#if previewTrack.duration > 0}
+                {@const elapsed = Math.min(previewTrack.elapsed, previewTrack.duration)}
+                <div class="mt-1 flex items-center gap-2 font-mono text-xs/4 font-semibold">
+                  <span>{formatClock(elapsed)}</span>
+                  <div class="h-0.5 flex-1 overflow-hidden rounded-full bg-[#3d3e44]">
+                    <div class="h-full rounded-full bg-current" style:width={`${100 * elapsed / previewTrack.duration}%`}></div>
+                  </div>
+                  <span>{formatClock(previewTrack.duration)}</span>
+                </div>
+              {/if}
+            </div>
+            {#if previewButtons.length}
+              <div class="col-span-2 mt-1 grid min-w-0 gap-2 @min-[360px]:col-span-1 @min-[360px]:mt-0">
+                {#each previewButtons as button}
+                  <span class="truncate rounded-lg bg-[#393a3f] px-2 text-center text-sm/8 font-semibold">
+                    {button.label}
+                  </span>
+                {/each}
               </div>
             {/if}
-            <div class="min-w-0 flex-1 space-y-0.5">
-              {#if $options.options.useDetails}
-                <div class="truncate text-sm font-semibold text-primary">{previewTrack.title}</div>
-                <div class="truncate text-sm text-secondary">{previewTrack.artist}</div>
-              {:else}
-                <div class="truncate text-sm font-semibold text-primary">{previewTrack.artist}</div>
-                <div class="truncate text-sm text-secondary">{previewTrack.title}</div>
-              {/if}
-              {#if previewTrack.album}
-                <div class="truncate text-xs text-secondary/80">{previewTrack.album}</div>
-              {/if}
-              {#if previewTrack.quality}
-                <div class="truncate pt-0.5 text-xs text-secondary">{previewTrack.quality}</div>
-              {/if}
-            </div>
           </div>
-          {#if previewTrack.duration > 0}
-            {@const progressPct = Math.min(
-              100,
-              Math.max(0, (previewTrack.elapsed / previewTrack.duration) * 100),
-            )}
-            <div class="flex items-center gap-2 text-[11px] tabular-nums text-secondary">
-              <span>{formatClock(previewTrack.elapsed)}</span>
-              <div class="h-1 flex-1 overflow-hidden rounded-full bg-white/15">
-                <div class="h-full rounded-full bg-primary" style:width={`${progressPct}%`}></div>
-              </div>
-              <span>{formatClock(previewTrack.duration)}</span>
-            </div>
-          {/if}
-          {#if previewButtons.length > 0}
-            <div class="flex flex-wrap gap-2 pt-0.5">
-              {#each previewButtons as label}
-                <span
-                  class="inline-flex min-h-8 flex-1 items-center justify-center rounded-md border border-white/12 bg-white/6 px-3 text-center text-xs font-medium text-primary"
-                  >{label}</span
-                >
-              {/each}
-            </div>
-          {/if}
         </div>
       </section>
       {/if}
