@@ -13,11 +13,20 @@
 ### A community-made desktop companion for BitChord ✨💖
 
   <p>A fresh, cross-platform take on the BitChord experience, built with Tauri, Rust, and Svelte 5.</p>
-  <i>Thanks for stopping by! If you enjoy the project, you can <a href="CONTRIBUTING.md">contribute</a> or leave a 🌟. ✨💖</i>
 
-  <br/>
-  <br/>
- 
+</div>
+
+> [!IMPORTANT]
+> **I’m discontinuing development of BitChord Desktop RE.**
+>
+> The BitChord team has finally re-released its official desktop app, [BitChord for PC](https://github.com/TeamBitChord/BitChord-PC)! I built RE for my own use, and it’s served its purpose.
+>
+> One of my favorite things about RE is seeing animated album art in my Discord status. I hope the team adds that to BitChord for PC, along with the mobile features that RE supports but the official desktop app doesn’t yet.
+>
+> Thanks to everyone who tried RE, shared feedback, or contributed to the project. 💖
+
+<div align="center">
+
 [**Download**](#download) · [**Features**](#features) · [**Development & Building**](#development--building) · [**Upstream & Credits**](#upstream--credits) · [**Disclaimer**](#disclaimer)
 
   <br/>
@@ -75,7 +84,7 @@
 
 <h2><a id="download"></a>Download</h1>
 
-Grab the latest release from the [GitHub Releases](https://github.com/Jed556/BitChord-Desktop-RE/releases) page:
+You can still download existing builds of BitChord Desktop RE from [GitHub Releases](https://github.com/Jed556/BitChord-Desktop-RE/releases).
 
 | Platform | Package | Notes |
 | :--- | :--- | :--- |
@@ -99,7 +108,7 @@ xattr -cr /Applications/BitChord.app
 ```
 
 > [!NOTE]
-> macOS and Linux builds are built in CI and should work in theory, though primary testing is on Windows. Feedback and bug reports from macOS and Linux users on [GitHub Issues](https://github.com/Jed556/BitChord-Desktop-RE/issues) are welcome!
+> CI produced the macOS and Linux builds. I tested RE primarily on Windows.
 
 ### App Data Locations
 - **Windows:** `%LOCALAPPDATA%\Jed556\BitChord`
