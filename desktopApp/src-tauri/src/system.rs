@@ -7,6 +7,7 @@ use std::{
     time::Duration,
 };
 use tauri::Manager;
+use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
 #[cfg(any(windows, target_os = "macos"))]
 use tauri_plugin_opener::OpenerExt;
@@ -125,6 +126,19 @@ pub async fn desktop_system_settings(
         let _ = app;
         Err("System settings are managed by this platform".into())
     }
+}
+
+#[tauri::command]
+pub fn desktop_startup(window: tauri::WebviewWindow, enabled: Option<bool>) -> Result<bool, String> {
+    super::verify_main(&window)?;
+    let startup = window.autolaunch();
+    match enabled {
+        Some(true) => startup.enable(),
+        Some(false) => startup.disable(),
+        None => Ok(()),
+    }
+    .and_then(|()| startup.is_enabled())
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

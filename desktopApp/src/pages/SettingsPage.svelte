@@ -52,6 +52,8 @@
     lyrics = $state(false),
     audioOutput = $state(false),
     usage = $state<StorageUsage | null>(null),
+    startupEnabled = $state<boolean | null>(null),
+    startupSaving = $state(false),
     busy = $state(false),
     message = $state<string | null>(null),
     confirm = $state<ConfirmAction>(null);
@@ -70,10 +72,35 @@
   }
   onMount(() => {
     void refreshUsage();
+    if (desktop) void updateStartup();
     return () => {
       disposed = true;
     };
   });
+  async function updateStartup(enabled?: boolean) {
+    if (startupSaving) return;
+    const previous = startupEnabled;
+    startupSaving = true;
+    if (enabled !== undefined) {
+      message = null;
+      startupEnabled = enabled;
+    }
+    try {
+      const registered = await invoke<boolean>('desktop_startup', { enabled });
+      if (!disposed) startupEnabled = registered;
+    } catch (error) {
+      if (!disposed) {
+        startupEnabled = previous;
+        message = `Could not ${enabled === undefined ? 'read' : 'change'} the startup setting. ${error}`;
+      }
+      if (!disposed && enabled !== undefined) {
+        const registered = await invoke<boolean>('desktop_startup').catch(() => previous);
+        if (!disposed) startupEnabled = registered;
+      }
+    } finally {
+      if (!disposed) startupSaving = false;
+    }
+  }
   async function change(value: Partial<DesktopPreferences>) {
     try {
       await useDesktopPreferences.getState().set(value);
@@ -113,6 +140,9 @@
       automix: $automix,
       folders: $device.folders,
       usage,
+      startup: desktop
+        ? { enabled: startupEnabled, saving: startupSaving, change: updateStartup }
+        : undefined,
       updates: desktop ? {
         status: $updates.statusMessage || ($updates.updateAvailable ? `Available · v${$updates.latestVersion}` : `Installed · v${$updates.currentVersion}`),
         checking: $updates.checking,

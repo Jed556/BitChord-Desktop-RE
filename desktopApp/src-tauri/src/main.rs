@@ -209,6 +209,11 @@ fn main() {
         }));
     }
     builder
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("BitChord")
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -247,6 +252,7 @@ fn main() {
             audio::desktop_audio_status,
             system::desktop_system_status,
             system::desktop_system_settings,
+            system::desktop_startup,
             system::desktop_art_url,
             system::desktop_export_data,
             system::desktop_import_data,

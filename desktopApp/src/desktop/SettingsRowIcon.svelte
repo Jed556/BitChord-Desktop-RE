@@ -80,6 +80,7 @@
     export_data: 'file_upload',
     import_data: 'file_download',
     dont_repeat_songs: 'history',
+    start_on_startup: 'play_circle',
     tray_icon: 'visibility_off',
     minimize_to_tray: 'visibility_off',
     close_to_tray: 'visibility_off',

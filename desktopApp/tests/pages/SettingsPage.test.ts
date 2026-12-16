@@ -1,7 +1,15 @@
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import SettingsPage from '@/pages/SettingsPage.svelte';
 import { parseRoute, route } from '@/routes';
+
+const { startup } = vi.hoisted(() => ({ startup: vi.fn() }));
+vi.mock('@/desktop/api', async (original) => ({
+  ...(await original<typeof import('@/desktop/api')>()),
+  desktop: true,
+  invoke: async (command: string, args?: { enabled?: boolean }) =>
+    command === 'desktop_startup' ? startup(args?.enabled) : null,
+}));
 
 let app: ReturnType<typeof mount>, target: HTMLDivElement;
 
@@ -18,6 +26,7 @@ function setSearch(value: string) {
 }
 
 beforeEach(() => {
+  startup.mockReset().mockResolvedValue(false);
   sessionStorage.removeItem('bitchord:settings-search');
   route.set(parseRoute('/settings'));
   target = document.createElement('div');
@@ -85,4 +94,36 @@ it('keeps the search bar available inside category pages and searches across all
   expect(target.querySelector('[data-setting="glass_style"]')).toBeNull();
   setSearch('glass');
   expect(target.querySelector('[data-setting="glass_style"]')).not.toBeNull();
+});
+
+it('syncs the searchable startup toggle with native registration, including after a failure', async () => {
+  setSearch('boot');
+  const toggle = target.querySelector<HTMLInputElement>('[data-setting="start_on_startup"] input')!;
+  expect(toggle.disabled).toBe(true);
+  await vi.waitFor(() => expect(toggle.disabled).toBe(false));
+  expect(toggle.checked).toBe(false);
+  expect(startup).toHaveBeenCalledWith(undefined);
+
+  startup.mockResolvedValue(true);
+  toggle.click();
+  flushSync();
+  await vi.waitFor(() => expect(toggle.disabled).toBe(false));
+  expect(startup).toHaveBeenLastCalledWith(true);
+  expect(toggle.checked).toBe(true);
+
+  startup.mockRejectedValueOnce('Access denied');
+  toggle.click();
+  flushSync();
+  await vi.waitFor(() => expect(toggle.disabled).toBe(false));
+  expect(startup).toHaveBeenNthCalledWith(3, false);
+  expect(startup).toHaveBeenLastCalledWith(undefined);
+  expect(toggle.checked).toBe(true);
+  expect(target.querySelector('[role="status"]')?.textContent).toContain('Access denied');
+
+  startup.mockResolvedValue(false);
+  toggle.click();
+  flushSync();
+  await vi.waitFor(() => expect(toggle.disabled).toBe(false));
+  expect(startup).toHaveBeenLastCalledWith(false);
+  expect(toggle.checked).toBe(false);
 });

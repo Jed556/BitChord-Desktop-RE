@@ -76,6 +76,11 @@ export interface SettingsContext {
   automix: ReturnType<typeof useAutomixSettings.getState>;
   folders: string[];
   usage: StorageUsage | null;
+  startup?: {
+    enabled: boolean | null;
+    saving: boolean;
+    change: (enabled: boolean) => void;
+  };
   updates?: {
     status: string;
     checking: boolean;
@@ -110,6 +115,7 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
     automix,
     folders,
     usage,
+    startup,
     supportsAtmos,
     t,
     u,
@@ -126,6 +132,8 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
     invoke,
   } = context;
   const metered = platform.metered;
+  const startupTitle = 'Start on startup';
+  const startupDetail = 'Open BitChord automatically when you sign in to your computer.';
   const bool = <K extends keyof DesktopPreferences>(
     key: K,
     label: string,
@@ -921,6 +929,21 @@ export function settingsSections(context: SettingsContext): SettingSection[] {
           'dontRepeatSuggestions',
           'Avoid repeating played songs in radio suggestions.',
         ),
+        {
+          id: 'start_on_startup',
+          title: startupTitle,
+          detail: startupDetail,
+          keywords: 'launch login log in boot autostart',
+          show: !!startup,
+          control: startup && {
+            kind: 'toggle',
+            label: startupTitle,
+            detail: startupDetail,
+            checked: startup.enabled === true,
+            disabled: startup.enabled === null || startup.saving,
+            onChange: startup.change,
+          },
+        },
         {
           id: 'tray_icon',
           title: 'Tray icon',

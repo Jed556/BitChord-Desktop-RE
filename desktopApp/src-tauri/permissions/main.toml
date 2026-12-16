@@ -32,6 +32,7 @@ commands.allow = [
   "desktop_audio_status",
   "desktop_system_status",
   "desktop_system_settings",
+  "desktop_startup",
   "desktop_art_url",
   "desktop_export_data",
   "desktop_import_data",

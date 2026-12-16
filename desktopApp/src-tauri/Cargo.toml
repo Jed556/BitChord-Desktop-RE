@@ -1,6 +1,6 @@
 [package]
 name = "bitchord-desktop"
-version = "1.12.11"
+version = "1.13.0"
 description = "Cross-platform BitChord desktop port"
 authors = ["Jed556", "BitChord contributors"]
 license = "GPL-3.0-only"
@@ -33,6 +33,7 @@ roxmltree = "0.21.2"
 regex = "1.13.1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-autostart = "2.7.0"
 tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 
